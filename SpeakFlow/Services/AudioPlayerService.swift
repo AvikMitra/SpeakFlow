@@ -1,0 +1,525 @@
+import Foundation
+import AVFoundation
+import MediaPlayer
+import AudioToolbox
+import Combine
+import Intents
+
+// MARK: - Voice Option
+
+struct VoiceOption: Identifiable, Hashable, Codable {
+    let id: String
+    let name: String
+    let language: String
+    let quality: String
+    let isEnhanced: Bool
+
+    init(voice: AVSpeechSynthesisVoice) {
+        self.id         = voice.identifier
+        self.name       = voice.name
+        self.language   = voice.language
+        self.isEnhanced = voice.quality == .enhanced || voice.quality == .premium
+        self.quality    = voice.quality == .premium  ? "Premium"  :
+                          voice.quality == .enhanced ? "Enhanced" : "Standard"
+    }
+}
+
+// MARK: - Player State
+nonisolated enum PlayerState: Equatable, Sendable { case idle, playing, paused }
+
+// MARK: - Stamped Utterance
+// Every utterance carries the generation it was created in.
+// didFinish only acts if the utterance's generation matches current.
+private class StampedUtterance: AVSpeechUtterance, @unchecked Sendable {
+    var generation: Int = 0
+    var sentenceIndex: Int = 0
+}
+
+// MARK: - AudioPlayerService
+
+class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+
+    // MARK: Published (all written on main thread only)
+    @Published var state: PlayerState = .idle
+    @Published var currentWordIndex: Int = 0
+    @Published var currentSentenceIndex: Int = 0
+    @Published var speakingRate: Float = AVSpeechUtteranceDefaultSpeechRate
+    @Published var pitchMultiplier: Float = 1.0
+    @Published var selectedVoice: VoiceOption?
+    @Published var availableVoices: [VoiceOption] = []
+    @Published var currentDocumentID: UUID?
+    @Published var currentChapterIndex: Int = 0
+
+    // MARK: Private
+    private let synth = AVSpeechSynthesizer()
+
+    private var sentences: [Sentence] = []
+    private var words: [String] = []
+    private var chapters: [Chapter] = []
+    private var docTotal = 0
+
+    // Generation counter — bumped on every load/seek/stop
+    // Each StampedUtterance carries the generation it was born in.
+    // didFinish ignores utterances from old generations.
+    private var generation: Int = 0
+
+    // The sentence index the NEXT speak() call will use
+    private var playhead: Int = 0
+
+    // Bluetooth resume
+    private var routeObserver: NSObjectProtocol?
+    private var wasPlayingBeforeDisconnect = false
+
+    // Callbacks (set once at app level, never reassigned)
+    var onWordChange: ((Int) -> Void)?
+    var onChapterEnd: ((Int) -> Void)?
+
+    override init() {
+        super.init()
+        synth.delegate = self
+        loadVoices()
+        setupRemoteControls()
+        setupRouteObserver()
+        donateSiriActivity()
+    }
+
+    // MARK: - Voices
+
+    func loadVoices() {
+        DispatchQueue.global(qos: .utility).async {
+            let all = AVSpeechSynthesisVoice.speechVoices()
+                .filter { $0.language.hasPrefix("en") }
+                .map { VoiceOption(voice: $0) }
+                .sorted { ($0.isEnhanced ? 0 : 1) < ($1.isEnhanced ? 0 : 1) }
+            DispatchQueue.main.async {
+                self.availableVoices = all
+                if self.selectedVoice == nil {
+                    self.selectedVoice = all.first(where: { $0.isEnhanced }) ?? all.first
+                }
+            }
+        }
+    }
+
+    // MARK: - Load
+
+    func load(document: ReadingDocument, startAt wordIndex: Int = 0) {
+        assert(Thread.isMainThread)
+        hardStop()
+        sentences = document.sentences
+        words     = document.words
+        docTotal  = document.totalWords
+        currentDocumentID = document.id
+
+        // Always recompute chapter sentenceIndices from live sentence array.
+        // This fixes stale values stored on disk from before the fix.
+        chapters = document.chapters.map { ch in
+            var fixed = ch
+            if !sentences.isEmpty {
+                fixed.sentenceIndex = sentences.firstIndex(where: {
+                    $0.wordStartIndex >= ch.wordIndex
+                }) ?? 0
+            }
+            return fixed
+        }
+
+        if let vid = document.preferredVoiceID,
+           let v   = availableVoices.first(where: { $0.id == vid }) {
+            selectedVoice = v
+        }
+        pitchMultiplier = document.preferredPitch
+        if let r = document.preferredRate { speakingRate = r }
+
+        // Use sentenceFor only for initial position — chapters use stored sentenceIndex
+        let si = sentenceFor(word: wordIndex)
+        playhead             = si
+        currentSentenceIndex = si
+        currentWordIndex     = sentences.isEmpty ? wordIndex : sentences[si].wordStartIndex
+        state                = .idle
+        updateNowPlaying()
+    }
+
+    // MARK: - Transport
+
+    func play() {
+        assert(Thread.isMainThread)
+        guard state != .playing else { return }
+        guard !sentences.isEmpty || !words.isEmpty else { return }
+
+        if state == .paused && synth.isPaused {
+            synth.continueSpeaking()
+            // state updated in didContinue
+            return
+        }
+        state = .playing
+        speakAt(playhead)
+    }
+
+    func pause() {
+        assert(Thread.isMainThread)
+        guard state == .playing else { return }
+        synth.pauseSpeaking(at: .word)
+        // state updated in didPause
+    }
+
+    func seek(to wordIndex: Int) {
+        assert(Thread.isMainThread)
+        let wasPlaying = state == .playing
+        hardStop()                        // bumps generation — all pending didFinish ignored
+        let clamped = max(0, min(wordIndex, max(0, docTotal - 1)))
+        let si      = sentenceFor(word: clamped)
+        playhead             = si
+        currentSentenceIndex = si
+        currentWordIndex     = clamped
+        if wasPlaying { play() }
+    }
+
+    func seekToSentence(_ idx: Int) {
+        guard !sentences.isEmpty, idx >= 0, idx < sentences.count else { return }
+        let wasPlaying = state == .playing
+        hardStop()
+        generation += 1
+        playhead             = idx
+        currentSentenceIndex = idx
+        currentWordIndex     = sentences[idx].wordStartIndex
+        print("🟡 seekToSentence[\(idx)] word=\(sentences[idx].wordStartIndex) '\(String(sentences[idx].text.prefix(30)))'")
+        if wasPlaying { play() }
+    }
+
+    func seekToChapter(_ idx: Int) {
+        guard idx >= 0, idx < chapters.count else { return }
+        currentChapterIndex = idx
+        let chapter = chapters[idx]
+        
+        // Use the pre-computed sentenceIndex stored in the Chapter struct.
+        // This was set at parse time by finding sentences.firstIndex(where:
+        // { $0.wordStartIndex >= chapter.wordIndex }) so it's exact — no drift.
+        if !sentences.isEmpty && chapter.sentenceIndex < sentences.count {
+            let wasPlaying = state == .playing
+            hardStop()
+            generation += 1
+            playhead             = chapter.sentenceIndex
+            currentSentenceIndex = chapter.sentenceIndex
+            currentWordIndex     = sentences[chapter.sentenceIndex].wordStartIndex
+            print("🔴 seekToChapter[\(idx)] '\(chapter.title)' sentIdx=\(chapter.sentenceIndex) wordIdx=\(chapter.wordIndex) wordStart=\(sentences[chapter.sentenceIndex].wordStartIndex)")
+            if wasPlaying { play() }
+        } else {
+            seek(to: chapter.wordIndex)
+        }
+    }
+
+    func skipForward(words n: Int = 30)  { seek(to: currentWordIndex + n) }
+    func skipBackward(words n: Int = 30) { seek(to: max(0, currentWordIndex - n)) }
+    func nextSentence() { seekToSentence(currentSentenceIndex + 1) }
+    func prevSentence() { seekToSentence(max(0, currentSentenceIndex - 1)) }
+
+    // MARK: - Rate / Pitch
+
+    func setRate(_ rate: Float) {
+        speakingRate = rate
+        if state == .playing {
+            // Bump generation so the in-flight utterance's didFinish is ignored
+            let savedPlayhead = playhead
+            hardStop()
+            playhead = savedPlayhead
+            play()
+        }
+    }
+
+    func setPitch(_ pitch: Float) {
+        pitchMultiplier = max(0.5, min(2.0, pitch))
+        if state == .playing {
+            let savedPlayhead = playhead
+            hardStop()
+            playhead = savedPlayhead
+            play()
+        }
+    }
+
+    var displayRate: String {
+        String(format: "%.1fx", speakingRate / AVSpeechUtteranceDefaultSpeechRate)
+    }
+
+    // MARK: - Core: hardStop
+
+    /// Unconditionally stops the synthesizer and bumps the generation counter.
+    /// Any didFinish callbacks from utterances before this call will see
+    /// utterance.generation != self.generation and silently return.
+    private func hardStop() {
+        synth.stopSpeaking(at: .immediate)
+        generation += 1
+        state = .idle
+        print("⚫️ hardStop gen=\(generation)")
+    }
+
+    // MARK: - Core: speakAt
+
+    private func speakAt(_ sentIdx: Int) {
+        assert(Thread.isMainThread)
+
+        if sentences.isEmpty {
+            speakChunk(from: currentWordIndex)
+            return
+        }
+
+        guard sentIdx >= 0, sentIdx < sentences.count else {
+            state = .idle
+            return
+        }
+
+        let sentence = sentences[sentIdx]
+        checkChapter(wordIndex: sentence.wordStartIndex)
+
+        currentSentenceIndex = sentIdx
+        currentWordIndex     = sentence.wordStartIndex
+        onWordChange?(sentence.wordStartIndex)
+        print("🔵 speakAt[\(sentIdx)] word=\(sentence.wordStartIndex) '\(String(sentence.text.prefix(30)))'")
+
+        let utt = StampedUtterance(string: sentence.text)
+        utt.generation    = generation          // stamp with current generation
+        utt.sentenceIndex = sentIdx
+        utt.rate          = speakingRate
+        utt.pitchMultiplier = pitchMultiplier
+        applyVoice(to: utt)
+        synth.speak(utt)
+    }
+
+    private func speakChunk(from wordIdx: Int) {
+        guard wordIdx < words.count else { state = .idle; return }
+        let end  = min(wordIdx + 25, words.count)
+        let text = words[wordIdx..<end].joined(separator: " ")
+        let utt  = StampedUtterance(string: text)
+        utt.generation    = generation
+        utt.sentenceIndex = -1
+        utt.rate          = speakingRate
+        utt.pitchMultiplier = pitchMultiplier
+        applyVoice(to: utt)
+        synth.speak(utt)
+    }
+
+    private func applyVoice(to utt: AVSpeechUtterance) {
+        if let vid = selectedVoice?.id,
+           let v   = AVSpeechSynthesisVoice(identifier: vid) {
+            utt.voice = v
+        } else {
+            utt.voice = AVSpeechSynthesisVoice(language: "en-US")
+        }
+    }
+
+    // MARK: - Delegate
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           willSpeakRangeOfSpeechString charRange: NSRange,
+                           utterance: AVSpeechUtterance) {
+        guard let stamped = utterance as? StampedUtterance,
+              stamped.generation == generation else { return }
+
+        if !sentences.isEmpty, stamped.sentenceIndex >= 0,
+           stamped.sentenceIndex < sentences.count,
+           // KEY FIX: ignore late callbacks from previous utterance.
+           // willSpeakRange can fire out of order on iOS — a callback from
+           // sentence N can arrive after didFinish has already advanced to N+1.
+           // Without this guard, currentWordIndex gets reset back to sentence N's
+           // position while audio is already playing sentence N+1.
+           stamped.sentenceIndex == currentSentenceIndex {
+            let sentence = sentences[stamped.sentenceIndex]
+            
+            // Count words in the text UP TO the START of the current word range
+            // charRange.location is the start of the word currently being spoken
+            let spokenText = utterance.speechString as NSString
+            let prefix = spokenText.substring(to: charRange.location)
+            
+            // Use same word boundary algorithm as tokenizer
+            var wordsBefore = 0
+            (prefix as String).enumerateSubstrings(
+                in: (prefix as String).startIndex...,
+                options: [.byWords]
+            ) { w, _, _, _ in
+                if w != nil { wordsBefore += 1 }
+            }
+            
+            // wordsBefore = number of complete words before current word
+            // so current word index = wordsBefore (0-based into sentence)
+            let sentenceOffset = max(0, wordsBefore)
+            let global = min(sentence.wordStartIndex + sentenceOffset, sentence.wordEndIndex)
+            
+            if global != currentWordIndex {
+                currentWordIndex = global
+                onWordChange?(global)
+                updateNowPlayingProgress()
+            }
+            // Log every 5th word to see pattern without flooding
+            if global % 5 == 0 {
+                print("🟢 willSpeak sent=\(stamped.sentenceIndex)/cur=\(currentSentenceIndex) word=\(global)")
+            }
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didFinish utterance: AVSpeechUtterance) {
+        // THE KEY GUARD: ignore any utterance not from current generation
+        guard let stamped = utterance as? StampedUtterance,
+              stamped.generation == generation else { return }
+
+        guard state == .playing else { return }
+
+        if sentences.isEmpty {
+            let next = currentWordIndex + 25
+            if next < words.count {
+                currentWordIndex = next
+                speakChunk(from: next)
+            } else {
+                state = .idle
+            }
+        } else {
+            playhead = stamped.sentenceIndex + 1
+            if playhead < sentences.count {
+                // Sync published index before speaking
+                currentSentenceIndex = playhead
+                currentWordIndex     = sentences[playhead].wordStartIndex
+                speakAt(playhead)
+            } else {
+                state = .idle
+            }
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didPause utterance: AVSpeechUtterance) {
+        // AVSpeechSynthesizer calls delegates on main thread — set state directly
+        state = .paused
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didContinue utterance: AVSpeechUtterance) {
+        state = .playing
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didCancel utterance: AVSpeechUtterance) {
+        // Intentional — no action
+    }
+
+    // MARK: - Helpers
+
+    private func sentenceFor(word: Int) -> Int {
+        guard !sentences.isEmpty else { return 0 }
+        var lo = 0, hi = sentences.count - 1
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            let s   = sentences[mid]
+            if      word < s.wordStartIndex { hi = mid - 1 }
+            else if word > s.wordEndIndex   { lo = mid + 1 }
+            else                            { return mid   }
+        }
+        return max(0, min(lo, sentences.count - 1))
+    }
+
+    private func checkChapter(wordIndex: Int) {
+        guard chapters.count > 1 else { return }
+        for (i, ch) in chapters.enumerated() {
+            let next = i + 1 < chapters.count ? chapters[i + 1].wordIndex : Int.max
+            if wordIndex >= ch.wordIndex && wordIndex < next && i != currentChapterIndex {
+                currentChapterIndex = i
+                onChapterEnd?(i)
+                DispatchQueue.global(qos: .userInteractive).async {
+                    AudioServicesPlaySystemSound(1057)
+                }
+                return
+            }
+        }
+    }
+
+    // MARK: - Per-doc prefs
+
+    func savePreferencesToDocument(_ doc: inout ReadingDocument) {
+        doc.preferredVoiceID = selectedVoice?.id
+        doc.preferredPitch   = pitchMultiplier
+        doc.preferredRate    = speakingRate
+    }
+
+    func handleSiriResume() {
+        if state != .playing { play() }
+    }
+
+    // MARK: - Now Playing
+
+    private func updateNowPlaying() {
+        var info: [String: Any] = [
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(currentWordIndex),
+            MPMediaItemPropertyPlaybackDuration:        Double(max(1, docTotal)),
+            MPNowPlayingInfoPropertyPlaybackRate:        1.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+        ]
+        if let img = UIImage(named: "AppIcon") {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func updateNowPlayingProgress() {
+        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(currentWordIndex)
+        info[MPNowPlayingInfoPropertyPlaybackRate] = 1.0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    // MARK: - Remote Controls
+
+    private func setupRemoteControls() {
+        let c = MPRemoteCommandCenter.shared()
+        c.playCommand.addTarget            { [weak self] _ in self?.play();         return .success }
+        c.pauseCommand.addTarget           { [weak self] _ in self?.pause();        return .success }
+        c.togglePlayPauseCommand.addTarget { [weak self] _ in
+            if self?.state == .playing { self?.pause() } else { self?.play() }
+            return .success
+        }
+        c.nextTrackCommand.addTarget       { [weak self] _ in self?.nextSentence(); return .success }
+        c.previousTrackCommand.addTarget   { [weak self] _ in self?.prevSentence(); return .success }
+        c.skipForwardCommand.preferredIntervals  = [30]
+        c.skipForwardCommand.addTarget     { [weak self] _ in self?.skipForward(words: 60);  return .success }
+        c.skipBackwardCommand.preferredIntervals = [10]
+        c.skipBackwardCommand.addTarget    { [weak self] _ in self?.skipBackward(words: 20); return .success }
+    }
+
+    // MARK: - Bluetooth
+
+    private func setupRouteObserver() {
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let raw    = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+            switch reason {
+            case .oldDeviceUnavailable:
+                if self.state == .playing {
+                    self.wasPlayingBeforeDisconnect = true
+                    self.pause()
+                }
+            case .newDeviceAvailable:
+                if self.wasPlayingBeforeDisconnect {
+                    self.wasPlayingBeforeDisconnect = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.play() }
+                }
+            default: break
+            }
+        }
+    }
+
+    // MARK: - Siri
+
+    private func donateSiriActivity() {
+        let a = NSUserActivity(activityType: "com.speakflow.resumereading")
+        a.title                   = "Resume Reading"
+        a.isEligibleForSearch     = true
+        a.isEligibleForPrediction = true
+        a.persistentIdentifier    = NSUserActivityPersistentIdentifier("com.speakflow.resumereading")
+        a.suggestedInvocationPhrase = "Resume SpeakFlow"
+        a.becomeCurrent()
+    }
+
+    deinit {
+        if let o = routeObserver { NotificationCenter.default.removeObserver(o) }
+    }
+}

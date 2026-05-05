@@ -4,6 +4,7 @@ import AVFoundation
 struct SettingsView: View {
     @EnvironmentObject var player: AudioPlayerService
     @EnvironmentObject var library: DocumentLibrary
+    @EnvironmentObject var themeManager: ThemeManager
     @AppStorage("defaultFontSize") var defaultFontSize: Double = 18
     @AppStorage("autoScrollEnabled") var autoScrollEnabled: Bool = true
     @AppStorage("keepScreenOn") var keepScreenOn: Bool = false
@@ -12,42 +13,42 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                Color.speakBG.ignoresSafeArea()
+                themeManager.current.background.ignoresSafeArea()
 
                 List {
                     Section {
                         HStack {
                             Label("Default Font Size", systemImage: "textformat.size")
-                                .foregroundColor(.speakText)
+                                .foregroundColor(themeManager.current.text)
                             Spacer()
                             Stepper("\(Int(defaultFontSize))pt", value: $defaultFontSize, in: 12...32, step: 1)
-                                .foregroundColor(.speakText)
+                                .foregroundColor(themeManager.current.text)
                         }
 
                         Toggle(isOn: $autoScrollEnabled) {
                             Label("Auto-Scroll Text", systemImage: "scroll")
-                                .foregroundColor(.speakText)
+                                .foregroundColor(themeManager.current.text)
                         }
                         .tint(.speakAccent)
 
                         Toggle(isOn: $keepScreenOn) {
                             Label("Keep Screen On (Text Mode)", systemImage: "sun.max")
-                                .foregroundColor(.speakText)
+                                .foregroundColor(themeManager.current.text)
                         }
                         .tint(.speakAccent)
-                        .onChange(of: keepScreenOn) { on in
+                        .onChange(of: keepScreenOn) { _, on in
                             UIApplication.shared.isIdleTimerDisabled = on
                         }
 
                     } header: {
-                        Text("Reading").foregroundColor(.speakSubtext)
+                        Text("Reading").foregroundColor(themeManager.current.subtext)
                     }
-                    .listRowBackground(Color.speakCard)
+                    .listRowBackground(themeManager.current.surface)
 
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
                             Label("Playback Speed", systemImage: "speedometer")
-                                .foregroundColor(.speakText)
+                                .foregroundColor(themeManager.current.text)
                             Text(player.displayRate)
                                 .font(.system(.subheadline, design: .monospaced).bold())
                                 .foregroundColor(.speakAccent)
@@ -66,24 +67,24 @@ struct SettingsView: View {
                         } label: {
                             HStack {
                                 Label("Voice", systemImage: "waveform")
-                                    .foregroundColor(.speakText)
+                                    .foregroundColor(themeManager.current.text)
                                 Spacer()
                                 Text(player.selectedVoice?.name ?? "Default")
-                                    .foregroundColor(.speakSubtext)
+                                    .foregroundColor(themeManager.current.subtext)
                             }
                         }
                     } header: {
-                        Text("Audio").foregroundColor(.speakSubtext)
+                        Text("Audio").foregroundColor(themeManager.current.subtext)
                     }
-                    .listRowBackground(Color.speakCard)
+                    .listRowBackground(themeManager.current.surface)
 
                     Section {
                         HStack {
                             Label("Documents in Library", systemImage: "books.vertical")
-                                .foregroundColor(.speakText)
+                                .foregroundColor(themeManager.current.text)
                             Spacer()
                             Text("\(library.documents.count)")
-                                .foregroundColor(.speakSubtext)
+                                .foregroundColor(themeManager.current.subtext)
                         }
 
                         Button(role: .destructive) {
@@ -93,25 +94,25 @@ struct SettingsView: View {
                                 .foregroundColor(.red)
                         }
                     } header: {
-                        Text("Library").foregroundColor(.speakSubtext)
+                        Text("Library").foregroundColor(themeManager.current.subtext)
                     }
-                    .listRowBackground(Color.speakCard)
+                    .listRowBackground(themeManager.current.surface)
 
                     Section {
                         HStack {
                             Label("Version", systemImage: "info.circle")
-                                .foregroundColor(.speakText)
+                                .foregroundColor(themeManager.current.text)
                             Spacer()
-                            Text("1.0.0").foregroundColor(.speakSubtext)
+                            Text("1.0.0").foregroundColor(themeManager.current.subtext)
                         }
                         Link(destination: URL(string: "https://support.apple.com/en-us/HT204283")!) {
                             Label("Download More Voices", systemImage: "arrow.down.circle")
                                 .foregroundColor(.speakAccent)
                         }
                     } header: {
-                        Text("About").foregroundColor(.speakSubtext)
+                        Text("About").foregroundColor(themeManager.current.subtext)
                     }
-                    .listRowBackground(Color.speakCard)
+                    .listRowBackground(themeManager.current.surface)
                 }
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
@@ -128,6 +129,6 @@ struct SettingsView: View {
             }
         }
         .navigationViewStyle(.stack)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(themeManager.current.isDark ? .dark : .light)
     }
 }

@@ -213,7 +213,7 @@ struct SleepTimerSheet: View {
                 // Slider
                 Slider(value: $customMinutes, in: 1...180, step: 1)
                     .accentColor(.speakAccent)
-                    .onChange(of: customMinutes) { _ in
+                    .onChange(of: customMinutes) { _, _ in
                         timer.customMinutes = customMinutes
                     }
 

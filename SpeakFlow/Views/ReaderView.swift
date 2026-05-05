@@ -1,25 +1,29 @@
 import SwiftUI
 import AVFoundation
 
+// MARK: - Reader View
+
 struct ReaderView: View {
     @EnvironmentObject var library: DocumentLibrary
     @EnvironmentObject var player: AudioPlayerService
     @EnvironmentObject var sleepTimer: SleepTimerService
     @EnvironmentObject var themeManager: ThemeManager
 
-    @State private var showBookmarks    = false
-    @State private var showVoicePicker  = false
-    @State private var showSpeedPicker  = false
-    @State private var showTimer        = false
-    @State private var showChapters     = false
-    @State private var showThemePicker  = false
+    @State private var showBookmarks     = false
+    @State private var showVoicePicker   = false
+    @State private var showSpeedPicker   = false
+    @State private var showTimer         = false
+    @State private var showChapters      = false
+    @State private var showThemePicker   = false
     @State private var showAudioSettings = false
-    @State private var bookmarkNote     = ""
-    @State private var showNoteInput    = false
+    @State private var bookmarkNote      = ""
+    @State private var showNoteInput     = false
     @State private var fontSize: CGFloat = 18
-    @State private var audioOnlyMode    = false
-    @State private var focusMode        = false   // paragraph context view
-    @State private var autoScroll       = true
+    @State private var audioOnlyMode     = false
+    @State private var focusMode         = false
+    @State private var autoScroll        = true
+    // Used to force WordReaderView to re-scroll after mode switch
+    @State private var scrollTrigger: Int = 0
 
     var document: ReadingDocument? { library.currentDocument }
     var theme: ReadingTheme { themeManager.current }
@@ -35,64 +39,82 @@ struct ReaderView: View {
                     if audioOnlyMode {
                         AudioOnlyView(doc: doc)
                     } else if focusMode && !doc.sentences.isEmpty {
-                        // Focus mode: sentence-level context view
                         FocusModeView(
                             words: doc.words,
                             sentences: doc.sentences,
                             currentSentenceIndex: player.currentSentenceIndex,
                             fontSize: fontSize,
                             theme: theme,
-                            onTapSentence: { sentIdx in
-                                player.seekToSentence(sentIdx)
-                            }
+                            onTapSentence: { player.seekToSentence($0) }
                         )
                     } else {
-                        // Standard word-highlight view
-                        TappableReaderView(
+                        WordReaderView(
                             words: doc.words,
                             currentIndex: player.currentWordIndex,
                             fontSize: fontSize,
-                            autoScroll: autoScroll,
                             theme: theme,
+                            autoScroll: autoScroll,
+                            scrollTrigger: scrollTrigger,
                             onWordTapped: { index in
-                                player.seek(to: index)
+                                let sentIdx = doc.sentences.firstIndex(where: {
+                                    index >= $0.wordStartIndex && index <= $0.wordEndIndex
+                                }) ?? doc.sentences.firstIndex(where: {
+                                    $0.wordStartIndex >= index
+                                }) ?? 0
+                                print("👆 wordTapped word=\(index) -> sentIdx=\(sentIdx)")
+                                player.seekToSentence(sentIdx)
                                 if player.state != .playing { player.play() }
-                                library.updateProgress(docID: doc.id, wordIndex: index)
-                            },
-                            onProgressChanged: { index in
                                 library.updateProgress(docID: doc.id, wordIndex: index)
                             }
                         )
+                        .id("wordReader_\(focusMode)") // force full rebuild on mode switch
                     }
 
                     PlayerControlsPanel(
                         doc: doc,
-                        audioOnlyMode:    $audioOnlyMode,
-                        focusMode:        $focusMode,
-                        showVoicePicker:  $showVoicePicker,
-                        showSpeedPicker:  $showSpeedPicker,
-                        showBookmarks:    $showBookmarks,
-                        showTimer:        $showTimer,
-                        showChapters:     $showChapters,
-                        showThemePicker:  $showThemePicker,
+                        audioOnlyMode:     $audioOnlyMode,
+                        focusMode:         $focusMode,
+                        showVoicePicker:   $showVoicePicker,
+                        showSpeedPicker:   $showSpeedPicker,
+                        showBookmarks:     $showBookmarks,
+                        showTimer:         $showTimer,
+                        showChapters:      $showChapters,
+                        showThemePicker:   $showThemePicker,
                         showAudioSettings: $showAudioSettings,
-                        autoScroll:       $autoScroll,
-                        theme:            theme,
-                        onBookmark:       { addBookmark(doc: doc) }
+                        autoScroll:        $autoScroll,
+                        theme:             theme,
+                        onBookmark:        { addBookmark(doc: doc) },
+                        onFocusToggle: {
+                            focusMode.toggle()
+                            // After switching to non-focus, trigger a scroll
+                            // to the correct position with a slight delay
+                            if !focusMode {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                    scrollTrigger += 1
+                                }
+                            }
+                        }
+                    )
+                }
+                .onChange(of: player.currentWordIndex) { _, idx in
+                    library.updateProgress(docID: doc.id, wordIndex: idx)
+                    WidgetSharedData.save(
+                        title: doc.title, author: doc.author,
+                        progress: Double(idx) / Double(max(1, doc.totalWords)),
+                        wordIndex: idx, totalWords: doc.totalWords
                     )
                 }
             } else {
                 emptyState
             }
         }
-        // Sheets
-        .sheet(isPresented: $showBookmarks)     { if let d = document { BookmarksSheet(doc: d) } }
-        .sheet(isPresented: $showVoicePicker)   { VoicePickerSheet() }
-        .sheet(isPresented: $showSpeedPicker)   { SpeedPickerSheet() }
-        .sheet(isPresented: $showTimer)         { SleepTimerSheet() }
-        .sheet(isPresented: $showChapters)      { if let d = document { ChaptersSheet(doc: d) } }
-        .sheet(isPresented: $showThemePicker)   { ThemePickerSheet() }
-        .sheet(isPresented: $showAudioSettings) { AudioSettingsSheet(docID: document?.id) }
+        .sheet(isPresented: $showBookmarks)      { if let d = document { BookmarksSheet(doc: d) } }
+        .sheet(isPresented: $showVoicePicker)    { VoicePickerSheet() }
+        .sheet(isPresented: $showSpeedPicker)    { SpeedPickerSheet() }
+        .sheet(isPresented: $showTimer)          { SleepTimerSheet() }
+        .sheet(isPresented: $showChapters)       { if let d = document { ChaptersSheet(doc: d) } }
+        .sheet(isPresented: $showThemePicker)    { ThemePickerSheet() }
+        .sheet(isPresented: $showAudioSettings)  { AudioSettingsSheet(docID: document?.id) }
         .alert("Add Bookmark Note", isPresented: $showNoteInput) {
             TextField("Optional note…", text: $bookmarkNote)
             Button("Save") {
@@ -103,19 +125,7 @@ struct ReaderView: View {
             }
             Button("Cancel", role: .cancel) { bookmarkNote = "" }
         }
-        // Push widget data whenever progress changes
-        .onChange(of: player.currentWordIndex) { idx in
-            if let doc = document {
-                WidgetSharedData.save(
-                    title: doc.title, author: doc.author,
-                    progress: Double(idx) / Double(max(1, doc.totalWords)),
-                    wordIndex: idx, totalWords: doc.totalWords
-                )
-            }
-        }
     }
-
-    // MARK: - Top Bar
 
     private func topBar(doc: ReadingDocument) -> some View {
         HStack(spacing: 10) {
@@ -123,16 +133,12 @@ struct ReaderView: View {
                 Text(doc.title)
                     .font(.system(.subheadline, design: .rounded).bold())
                     .foregroundColor(theme.text).lineLimit(1)
-                // Chapter name if detected
                 if !doc.chapters.isEmpty && player.currentChapterIndex < doc.chapters.count {
                     Text(doc.chapters[player.currentChapterIndex].title)
                         .font(.caption2).foregroundColor(theme.subtext).lineLimit(1)
                 }
             }
-
             Spacer()
-
-            // Timer pill
             if sleepTimer.isActive {
                 Button { showTimer = true } label: {
                     HStack(spacing: 4) {
@@ -143,18 +149,13 @@ struct ReaderView: View {
                     }
                     .foregroundColor(sleepTimer.isFadingOut ? .red : .speakAccent)
                     .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background((sleepTimer.isFadingOut ? Color.red : Color.speakAccent).opacity(0.15).cornerRadius(16))
+                    .background((sleepTimer.isFadingOut ? Color.red : Color.speakAccent)
+                        .opacity(0.15).cornerRadius(16))
                 }
-                .transition(.scale.combined(with: .opacity))
             }
-
-            // Theme button
             Button { showThemePicker = true } label: {
-                Image(systemName: theme.icon)
-                    .font(.subheadline).foregroundColor(theme.subtext)
+                Image(systemName: theme.icon).font(.subheadline).foregroundColor(theme.subtext)
             }
-
-            // Font size
             HStack(spacing: 10) {
                 Button { fontSize = max(12, fontSize - 2) } label: {
                     Image(systemName: "textformat.size.smaller").foregroundColor(theme.subtext)
@@ -166,7 +167,6 @@ struct ReaderView: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 10)
         .background(theme.background.opacity(0.97))
-        .animation(.spring(response: 0.3), value: sleepTimer.isActive)
     }
 
     private var emptyState: some View {
@@ -182,203 +182,129 @@ struct ReaderView: View {
     private func addBookmark(doc: ReadingDocument) { showNoteInput = true }
 }
 
-// MARK: - Tappable Reader View
+// MARK: - Word Reader View
 
-struct TappableReaderView: UIViewRepresentable {
+struct WordReaderView: View {
     let words: [String]
     let currentIndex: Int
     let fontSize: CGFloat
-    let autoScroll: Bool
     let theme: ReadingTheme
+    let autoScroll: Bool
+    let scrollTrigger: Int
     let onWordTapped: (Int) -> Void
-    let onProgressChanged: (Int) -> Void
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(words: words, fontSize: fontSize, theme: theme, onWordTapped: onWordTapped)
-    }
+    // Large window — 200 back, 500 forward ensures current word always rendered
+    private var windowStart: Int { max(0, currentIndex - 200) }
+    private var windowEnd: Int   { min(words.count, currentIndex + 500) }
 
-    func makeUIView(context: Context) -> UIScrollView {
-        let scrollView = UIScrollView()
-        scrollView.backgroundColor = UIColor(theme.background)
-        scrollView.showsVerticalScrollIndicator = true
-        scrollView.alwaysBounceVertical = true
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                FlowLayout(spacing: 5) {
+                    ForEach(windowStart..<windowEnd, id: \.self) { globalIdx in
+                        let word      = words[globalIdx]
+                        let isCurrent = globalIdx == currentIndex
+                        let isPast    = globalIdx < currentIndex
 
-        let textView = TappableTextView()
-        textView.backgroundColor = .clear
-        textView.isEditable = false
-        textView.isSelectable = false
-        textView.isScrollEnabled = false
-        textView.textContainerInset = UIEdgeInsets(top: 16, left: 20, bottom: 220, right: 20)
-        textView.translatesAutoresizingMaskIntoConstraints = false
-
-        let tap = UITapGestureRecognizer(target: context.coordinator,
-                                         action: #selector(Coordinator.handleTap(_:)))
-        textView.addGestureRecognizer(tap)
-
-        scrollView.addSubview(textView)
-        NSLayoutConstraint.activate([
-            textView.topAnchor.constraint(equalTo: scrollView.topAnchor),
-            textView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
-            textView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
-            textView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
-            textView.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
-        ])
-
-        context.coordinator.textView = textView
-        context.coordinator.scrollView = scrollView
-        context.coordinator.updateWords(words, fontSize: fontSize, theme: theme)
-        context.coordinator.highlight(index: currentIndex, recolourAll: true)
-        return scrollView
-    }
-
-    func updateUIView(_ scrollView: UIScrollView, context: Context) {
-        let coord = context.coordinator
-        let needsRebuild = coord.words != words || coord.fontSize != fontSize || coord.theme.rawValue != theme.rawValue
-        if needsRebuild {
-            scrollView.backgroundColor = UIColor(theme.background)
-            coord.theme = theme
-            coord.updateWords(words, fontSize: fontSize, theme: theme)
-            coord.highlight(index: currentIndex, recolourAll: true)
-            return
-        }
-        coord.highlight(index: currentIndex, recolourAll: false)
-        if autoScroll && !coord.scrollLocked {
-            coord.scrollToWord(index: currentIndex, in: scrollView)
-        }
-    }
-
-    // MARK: Coordinator
-    class Coordinator: NSObject {
-        var words: [String]
-        var fontSize: CGFloat
-        var theme: ReadingTheme
-        var onWordTapped: (Int) -> Void
-        weak var textView: TappableTextView?
-        weak var scrollView: UIScrollView?
-        var wordRanges: [NSRange] = []
-        var currentHighlightIndex: Int = -1
-        var scrollLocked = false
-        private var scrollLockTimer: Timer?
-
-        init(words: [String], fontSize: CGFloat, theme: ReadingTheme, onWordTapped: @escaping (Int) -> Void) {
-            self.words = words; self.fontSize = fontSize
-            self.theme = theme; self.onWordTapped = onWordTapped
-        }
-
-        func updateWords(_ words: [String], fontSize: CGFloat, theme: ReadingTheme) {
-            self.words = words; self.fontSize = fontSize; self.theme = theme
-            wordRanges = []; currentHighlightIndex = -1
-            let full = NSMutableAttributedString()
-            let body = UIFont(name: "Georgia", size: fontSize) ?? UIFont.systemFont(ofSize: fontSize)
-            let para = NSMutableParagraphStyle(); para.lineSpacing = 8; para.lineBreakMode = .byWordWrapping
-            for (i, word) in words.enumerated() {
-                let start = full.length
-                full.append(NSAttributedString(string: word, attributes: [
-                    .font: body, .foregroundColor: UIColor(theme.text), .paragraphStyle: para
-                ]))
-                wordRanges.append(NSRange(location: start, length: full.length - start))
-                if i < words.count - 1 {
-                    full.append(NSAttributedString(string: " ", attributes: [
-                        .font: body, .foregroundColor: UIColor(theme.text), .paragraphStyle: para
-                    ]))
+                        Text(word)
+                            .font(.system(size: isCurrent ? fontSize + 1 : fontSize,
+                                          design: .serif)
+                                .weight(isCurrent ? .bold : .regular))
+                            .foregroundColor(
+                                isCurrent ? theme.background :
+                                isPast    ? theme.subtext     : theme.text
+                            )
+                            .padding(.horizontal, isCurrent ? 3 : 0)
+                            .padding(.vertical,   isCurrent ? 2 : 0)
+                            .background(
+                                isCurrent
+                                ? RoundedRectangle(cornerRadius: 3).fill(theme.highlight)
+                                : nil
+                            )
+                            .id(globalIdx)
+                            .onTapGesture { onWordTapped(globalIdx) }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 240)
+            }
+            .onChange(of: currentIndex) { _, idx in
+                guard autoScroll else { return }
+                // No animation for word-by-word updates during playback — instant snap
+                // keeps highlight visible without lag
+                proxy.scrollTo(idx, anchor: .center)
+            }
+            .onChange(of: scrollTrigger) { _, _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    proxy.scrollTo(currentIndex, anchor: .center)
                 }
             }
-            textView?.attributedText = full
-            textView?.backgroundColor = UIColor(theme.background)
-        }
-
-        func highlight(index: Int, recolourAll: Bool) {
-            guard let tv = textView, let text = tv.attributedText,
-                  index >= 0, index < wordRanges.count else { return }
-            guard index != currentHighlightIndex || recolourAll else { return }
-            let body = UIFont(name: "Georgia", size: fontSize) ?? UIFont.systemFont(ofSize: fontSize)
-            let bold = UIFont(name: "Georgia-Bold", size: fontSize) ?? UIFont.boldSystemFont(ofSize: fontSize)
-            let mut = NSMutableAttributedString(attributedString: text)
-            if recolourAll {
-                for i in 0..<wordRanges.count {
-                    mut.addAttributes([
-                        .foregroundColor: i < index ? UIColor(theme.subtext) : UIColor(theme.text),
-                        .backgroundColor: UIColor.clear, .font: body
-                    ], range: wordRanges[i])
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    proxy.scrollTo(currentIndex, anchor: .center)
                 }
-            } else if currentHighlightIndex >= 0 && currentHighlightIndex < wordRanges.count {
-                let wasAhead = currentHighlightIndex > index
-                mut.addAttributes([
-                    .backgroundColor: UIColor.clear,
-                    .foregroundColor: wasAhead ? UIColor(theme.text) : UIColor(theme.subtext),
-                    .font: body
-                ], range: wordRanges[currentHighlightIndex])
             }
-            mut.addAttributes([
-                .backgroundColor: UIColor(theme.highlight),
-                .foregroundColor: UIColor(theme.background),
-                .font: bold
-            ], range: wordRanges[index])
-            tv.attributedText = mut
-            currentHighlightIndex = index
-        }
-
-        func scrollToWord(index: Int, in scrollView: UIScrollView) {
-            guard let tv = textView, index >= 0, index < wordRanges.count else { return }
-            let range = wordRanges[index]
-            guard let sp = tv.position(from: tv.beginningOfDocument, offset: range.location),
-                  let ep = tv.position(from: sp, offset: range.length),
-                  let tr = tv.textRange(from: sp, to: ep) else { return }
-            let rect = tv.firstRect(for: tr)
-            guard rect.origin.y.isFinite, rect.origin.y > 0 else { return }
-            let target = max(0, min(rect.midY - scrollView.bounds.height / 2,
-                                    scrollView.contentSize.height - scrollView.bounds.height))
-            let mid = scrollView.contentOffset.y + scrollView.bounds.height / 2
-            if abs(rect.midY - mid) > scrollView.bounds.height * 0.20 {
-                scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: true)
-            }
-        }
-
-        @objc func handleTap(_ r: UITapGestureRecognizer) {
-            guard let tv = textView else { return }
-            let pt = r.location(in: tv)
-            let adj = CGPoint(x: pt.x - tv.textContainerInset.left,
-                              y: pt.y - tv.textContainerInset.top)
-            let ci = tv.layoutManager.characterIndex(for: adj, in: tv.textContainer,
-                                                      fractionOfDistanceBetweenInsertionPoints: nil)
-            for (wi, range) in wordRanges.enumerated() {
-                guard NSLocationInRange(ci, range) else { continue }
-                lockScroll(for: 1.2)
-                if let sv = scrollView { scrollToWord(index: wi, in: sv) }
-                flashWord(at: wi, in: tv)
-                DispatchQueue.main.async { [weak self] in self?.onWordTapped(wi) }
-                return
-            }
-        }
-
-        private func lockScroll(for seconds: TimeInterval) {
-            scrollLockTimer?.invalidate(); scrollLocked = true
-            scrollLockTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
-                self?.scrollLocked = false
-            }
-        }
-
-        private func flashWord(at index: Int, in tv: UITextView) {
-            guard index < wordRanges.count else { return }
-            let range = wordRanges[index]
-            guard let sp = tv.position(from: tv.beginningOfDocument, offset: range.location),
-                  let ep = tv.position(from: sp, offset: range.length),
-                  let tr = tv.textRange(from: sp, to: ep) else { return }
-            let rect = tv.firstRect(for: tr)
-            let flash = UIView(frame: rect.insetBy(dx: -3, dy: -2))
-            flash.backgroundColor = UIColor(theme.highlight).withAlphaComponent(0.4)
-            flash.layer.cornerRadius = 4
-            tv.addSubview(flash)
-            UIView.animate(withDuration: 0.28, delay: 0, options: .curveEaseOut) {
-                flash.alpha = 0; flash.transform = CGAffineTransform(scaleX: 1.12, y: 1.25)
-            } completion: { _ in flash.removeFromSuperview() }
         }
     }
 }
 
-class TappableTextView: UITextView {
-    override var canBecomeFirstResponder: Bool { false }
-    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
+// MARK: - Flow Layout
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 4
+
+    struct Cache {
+        var lines: [[(LayoutSubview, CGSize)]] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let maxW = proposal.width ?? 320
+        cache.lines = buildLines(subviews: subviews, maxWidth: maxW)
+        var h: CGFloat = 0
+        for (i, line) in cache.lines.enumerated() {
+            h += line.map { $0.1.height }.max() ?? 0
+            if i < cache.lines.count - 1 { h += spacing }
+        }
+        return CGSize(width: maxW, height: max(h, 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        if cache.lines.isEmpty {
+            cache.lines = buildLines(subviews: subviews, maxWidth: bounds.width)
+        }
+        var y = bounds.minY
+        for line in cache.lines {
+            let lineH = line.map { $0.1.height }.max() ?? 0
+            var x = bounds.minX
+            for (view, size) in line {
+                let yOff = (lineH - size.height) / 2
+                view.place(at: CGPoint(x: x, y: y + yOff), proposal: .unspecified)
+                x += size.width + spacing
+            }
+            y += lineH + spacing
+        }
+    }
+
+    private func buildLines(subviews: Subviews, maxWidth: CGFloat) -> [[(LayoutSubview, CGSize)]] {
+        var lines: [[(LayoutSubview, CGSize)]] = []
+        var current: [(LayoutSubview, CGSize)] = []
+        var lineW: CGFloat = 0
+        for view in subviews {
+            let size   = view.sizeThatFits(.unspecified)
+            let needed = current.isEmpty ? size.width : size.width + spacing
+            if !current.isEmpty && lineW + needed > maxWidth {
+                lines.append(current); current = [(view, size)]; lineW = size.width
+            } else {
+                if !current.isEmpty { lineW += spacing }
+                current.append((view, size)); lineW += size.width
+            }
+        }
+        if !current.isEmpty { lines.append(current) }
+        return lines
+    }
 }
 
 // MARK: - Audio Only View
@@ -393,8 +319,7 @@ struct AudioOnlyView: View {
         let theme = themeManager.current
         VStack(spacing: 28) {
             Spacer()
-            WaveformAnimation(isPlaying: player.state == .playing, color: theme.highlight)
-                .frame(height: 70)
+            WaveformAnimation(isPlaying: player.state == .playing, color: theme.highlight).frame(height: 70)
             VStack(spacing: 8) {
                 Text(doc.title).font(.system(.title2, design: .rounded).bold())
                     .foregroundColor(theme.text).multilineTextAlignment(.center)
@@ -403,16 +328,15 @@ struct AudioOnlyView: View {
                     Text(doc.chapters[player.currentChapterIndex].title)
                         .font(.caption).foregroundColor(theme.highlight)
                 }
-            }
-            .padding(.horizontal, 32)
+            }.padding(.horizontal, 32)
             Text("Word \(player.currentWordIndex + 1) of \(doc.totalWords)")
                 .font(.caption).foregroundColor(theme.subtext)
-            if sleepTimer.isActive { audioModeTimerRing(theme: theme) }
+            if sleepTimer.isActive { timerRing(theme: theme) }
             Spacer()
         }
     }
 
-    func audioModeTimerRing(theme: ReadingTheme) -> some View {
+    func timerRing(theme: ReadingTheme) -> some View {
         VStack(spacing: 6) {
             ZStack {
                 Circle().stroke(Color.speakSurface, lineWidth: 6).frame(width: 80, height: 80)
@@ -442,12 +366,88 @@ struct WaveformAnimation: View {
         HStack(spacing: 4) {
             ForEach(0..<20, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
-                    .frame(height: isPlaying ? [20,35,55,45,70,60,40,75,50,30,
-                                                65,45,55,35,70,40,60,30,50,20][i % 20] : 8)
+                    .frame(height: isPlaying
+                           ? [20,35,55,45,70,60,40,75,50,30,
+                              65,45,55,35,70,40,60,30,50,20][i % 20] : 8)
                     .animation(isPlaying
-                        ? .easeInOut(duration: 0.4 + Double(i)*0.03).repeatForever(autoreverses: true).delay(Double(i)*0.05)
+                        ? .easeInOut(duration: 0.4 + Double(i)*0.03)
+                            .repeatForever(autoreverses: true).delay(Double(i)*0.05)
                         : .default, value: isPlaying)
             }
+        }
+    }
+}
+
+// MARK: - Slider View
+// UISlider wrapper — seeks ONLY when user lifts finger (touchUpInside/touchUpOutside).
+// SwiftUI Slider's Binding.set fires on every player word update causing spurious seeks.
+
+struct SliderView: View {
+    let currentWordIndex: Int
+    let totalWords: Int
+    let sentences: [Sentence]
+    let onSeek: (Int) -> Void
+
+    var body: some View {
+        UISliderRepresentable(
+            value: Double(currentWordIndex),
+            maxValue: Double(max(1, totalWords - 1)),
+            sentences: sentences,
+            onSeek: onSeek
+        )
+        .frame(height: 28)
+        .accentColor(.speakAccent)
+    }
+}
+
+struct UISliderRepresentable: UIViewRepresentable {
+    let value: Double
+    let maxValue: Double
+    let sentences: [Sentence]
+    let onSeek: (Int) -> Void
+
+    func makeUIView(context: Context) -> UISlider {
+        let slider = UISlider()
+        slider.minimumValue = 0
+        slider.maximumValue = Float(maxValue)
+        slider.tintColor = UIColor(Color.speakAccent)
+        // Only seek on touch-up — not on every value change
+        slider.addTarget(context.coordinator, action: #selector(Coordinator.onTouchUp(_:)), for: .touchUpInside)
+        slider.addTarget(context.coordinator, action: #selector(Coordinator.onTouchUp(_:)), for: .touchUpOutside)
+        return slider
+    }
+
+    func updateUIView(_ slider: UISlider, context: Context) {
+        // Only update slider position when user is NOT dragging
+        if !slider.isTracking {
+            slider.value = Float(value)
+        }
+        context.coordinator.sentences = sentences
+        context.coordinator.onSeek = onSeek
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(sentences: sentences, onSeek: onSeek)
+    }
+
+    class Coordinator: NSObject {
+        var sentences: [Sentence]
+        var onSeek: (Int) -> Void
+
+        init(sentences: [Sentence], onSeek: @escaping (Int) -> Void) {
+            self.sentences = sentences
+            self.onSeek = onSeek
+        }
+
+        @objc func onTouchUp(_ slider: UISlider) {
+            let wordIdx = Int(slider.value)
+            let sentIdx = sentences.firstIndex(where: {
+                wordIdx >= $0.wordStartIndex && wordIdx <= $0.wordEndIndex
+            }) ?? sentences.firstIndex(where: {
+                $0.wordStartIndex >= wordIdx
+            }) ?? 0
+            print("🎚 sliderTouchUp word=\(wordIdx) -> sentIdx=\(sentIdx)")
+            onSeek(sentIdx)
         }
     }
 }
@@ -468,6 +468,7 @@ struct PlayerControlsPanel: View {
     @Binding var autoScroll: Bool
     let theme: ReadingTheme
     let onBookmark: () -> Void
+    let onFocusToggle: () -> Void   // NEW: replaces the inline toggle
 
     @EnvironmentObject var player: AudioPlayerService
     @EnvironmentObject var sleepTimer: SleepTimerService
@@ -476,23 +477,22 @@ struct PlayerControlsPanel: View {
         VStack(spacing: 0) {
             Divider().background(Color.speakSurface)
             VStack(spacing: 14) {
-
-                // Progress slider
                 VStack(spacing: 4) {
-                    Slider(value: Binding(
-                        get: { Double(player.currentWordIndex) },
-                        set: { player.seek(to: Int($0)) }
-                    ), in: 0...Double(max(1, doc.totalWords - 1)))
+                    SliderView(
+                        currentWordIndex: player.currentWordIndex,
+                        totalWords: doc.totalWords,
+                        sentences: doc.sentences,
+                        onSeek: { sentIdx in player.seekToSentence(sentIdx) }
+                    )
                     .accentColor(theme.highlight)
                     HStack {
-                        Text(timeString(for: player.currentWordIndex))
+                        Text(timeStr(player.currentWordIndex))
                         Spacer()
-                        Text("-\(timeString(for: doc.totalWords - player.currentWordIndex))")
+                        Text("-\(timeStr(doc.totalWords - player.currentWordIndex))")
                     }
                     .font(.caption2).foregroundColor(theme.subtext)
                 }
 
-                // Transport
                 HStack(spacing: 24) {
                     Button { showSpeedPicker = true } label: {
                         Text(player.displayRate)
@@ -504,16 +504,7 @@ struct PlayerControlsPanel: View {
                     Button { player.skipBackward(words: 20) } label: {
                         Image(systemName: "gobackward.10").font(.title2).foregroundColor(theme.text)
                     }
-                    Button {
-                        if player.state == .playing { player.pause() } else { player.play() }
-                    } label: {
-                        ZStack {
-                            Circle().fill(theme.highlight).frame(width: 62, height: 62)
-                            Image(systemName: player.state == .playing ? "pause.fill" : "play.fill")
-                                .font(.title2).foregroundColor(theme.background == .black ? .black : .white)
-                        }
-                    }
-                    .shadow(color: theme.highlight.opacity(0.4), radius: 12)
+                    PlayPauseButton(theme: theme)
                     Button { player.skipForward(words: 20) } label: {
                         Image(systemName: "goforward.10").font(.title2).foregroundColor(theme.text)
                     }
@@ -523,44 +514,19 @@ struct PlayerControlsPanel: View {
                     }
                 }
 
-                // Secondary row — 6 buttons
                 HStack(spacing: 0) {
-                    iconBtn("bookmark.fill",           "Mark",     theme.subtext, action: onBookmark)
+                    iconBtn("bookmark.fill",         "Mark",     theme.subtext) { onBookmark() }
                     Spacer()
-                    iconBtn("list.bullet.rectangle",   "Contents", theme.subtext) { showChapters = true }
+                    iconBtn("list.bullet.rectangle", "Contents", theme.subtext) { showChapters = true }
                     Spacer()
-                    // Timer
-                    Button { showTimer = true } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: sleepTimer.isActive
-                                  ? (sleepTimer.isFadingOut ? "moon.zzz.fill" : "moon.fill") : "moon")
-                            .font(.system(size: 13))
-                            .foregroundColor(sleepTimer.isFadingOut ? .red
-                                             : sleepTimer.isActive ? theme.highlight : theme.subtext)
-                            Text(sleepTimer.isActive ? sleepTimer.displayTime : "Timer")
-                                .font(.system(size: 9, design: sleepTimer.isActive ? .monospaced : .default))
-                                .foregroundColor(sleepTimer.isFadingOut ? .red
-                                                 : sleepTimer.isActive ? theme.highlight : theme.subtext)
-                        }
-                        .padding(5)
-                        .background(sleepTimer.isActive
-                            ? (sleepTimer.isFadingOut ? Color.red : theme.highlight).opacity(0.12)
-                            : Color.clear)
-                        .cornerRadius(7)
-                        .scaleEffect(sleepTimer.isFadingOut ? 1.08 : 1.0)
-                        .animation(sleepTimer.isFadingOut
-                            ? .easeInOut(duration: 0.65).repeatForever(autoreverses: true) : .default,
-                            value: sleepTimer.isFadingOut)
-                    }
+                    timerButton
                     Spacer()
-                    // Focus mode
                     iconBtn(focusMode ? "text.aligncenter" : "text.alignleft",
-                            focusMode ? "Focus" : "Focus",
+                            "Focus",
                             focusMode ? theme.highlight : theme.subtext) {
-                        withAnimation(.spring()) { focusMode.toggle() }
+                        onFocusToggle()
                     }
                     Spacer()
-                    // Audio only
                     iconBtn(audioOnlyMode ? "text.alignleft" : "headphones",
                             audioOnlyMode ? "Text" : "Audio",
                             audioOnlyMode ? theme.highlight : theme.subtext) {
@@ -578,18 +544,63 @@ struct PlayerControlsPanel: View {
         }
     }
 
-    private func iconBtn(_ icon: String, _ label: String, _ color: Color, action: @escaping () -> Void) -> some View {
+    private var timerButton: some View {
+        Button { showTimer = true } label: {
+            VStack(spacing: 2) {
+                Image(systemName: sleepTimer.isActive
+                      ? (sleepTimer.isFadingOut ? "moon.zzz.fill" : "moon.fill") : "moon")
+                .font(.system(size: 13))
+                .foregroundColor(sleepTimer.isFadingOut ? .red
+                                 : sleepTimer.isActive  ? theme.highlight : theme.subtext)
+                Text(sleepTimer.isActive ? sleepTimer.displayTime : "Timer")
+                    .font(.system(size: 9, design: sleepTimer.isActive ? .monospaced : .default))
+                    .foregroundColor(sleepTimer.isFadingOut ? .red
+                                     : sleepTimer.isActive  ? theme.highlight : theme.subtext)
+            }
+            .padding(5)
+            .background(sleepTimer.isActive
+                ? (sleepTimer.isFadingOut ? Color.red : theme.highlight).opacity(0.12) : Color.clear)
+            .cornerRadius(7)
+        }
+    }
+
+    private func iconBtn(_ icon: String, _ label: String, _ color: Color,
+                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 13))
                 Text(label).font(.system(size: 9))
-            }
-            .foregroundColor(color)
+            }.foregroundColor(color)
         }
     }
 
-    private func timeString(for w: Int) -> String {
-        let s = w * 60 / max(1, 180); return String(format: "%d:%02d", s/60, s%60)
+    private func timeStr(_ w: Int) -> String {
+        let s = w * 60 / max(1, 180)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+// MARK: - Play/Pause Button (debounced)
+
+struct PlayPauseButton: View {
+    @EnvironmentObject var player: AudioPlayerService
+    let theme: ReadingTheme
+    @State private var lastTapTime: Date = .distantPast
+
+    var body: some View {
+        Button {
+            let now = Date()
+            guard now.timeIntervalSince(lastTapTime) > 0.3 else { return }
+            lastTapTime = now
+            if player.state == .playing { player.pause() } else { player.play() }
+        } label: {
+            ZStack {
+                Circle().fill(theme.highlight).frame(width: 62, height: 62)
+                Image(systemName: player.state == .playing ? "pause.fill" : "play.fill")
+                    .font(.title2).foregroundColor(.white)
+            }
+        }
+        .shadow(color: theme.highlight.opacity(0.4), radius: 12)
     }
 }
 
@@ -599,7 +610,6 @@ struct MiniPlayerBar: View {
     @EnvironmentObject var player: AudioPlayerService
     @EnvironmentObject var library: DocumentLibrary
     @EnvironmentObject var sleepTimer: SleepTimerService
-    @EnvironmentObject var themeManager: ThemeManager
 
     var body: some View {
         HStack(spacing: 14) {
@@ -608,17 +618,8 @@ struct MiniPlayerBar: View {
                     .frame(width: 34, height: 34).background(Color.speakSurface.cornerRadius(8))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(doc.title).font(.caption.bold()).foregroundColor(.speakText).lineLimit(1)
-                    HStack(spacing: 5) {
-                        Text("Word \(player.currentWordIndex + 1)").font(.caption2).foregroundColor(.speakSubtext)
-                        if sleepTimer.isActive {
-                            Text("·").foregroundColor(.speakSubtext).font(.caption2)
-                            Image(systemName: "moon.fill").font(.caption2)
-                                .foregroundColor(sleepTimer.isFadingOut ? .red : .speakAccent)
-                            Text(sleepTimer.displayTime)
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundColor(sleepTimer.isFadingOut ? .red : .speakAccent)
-                        }
-                    }
+                    Text("Word \(player.currentWordIndex + 1)")
+                        .font(.caption2).foregroundColor(.speakSubtext)
                 }
                 Spacer()
             }

@@ -26,13 +26,13 @@ enum DocumentType: String, Codable, CaseIterable {
 
 // MARK: - Chapter
 
-struct Chapter: Identifiable, Codable {
+struct Chapter: Identifiable, Codable, Sendable {
     let id: UUID
     var title: String
     var wordIndex: Int       // Word index where this chapter starts
     var sentenceIndex: Int   // Sentence index where this chapter starts
 
-    init(title: String, wordIndex: Int, sentenceIndex: Int) {
+    nonisolated init(title: String, wordIndex: Int, sentenceIndex: Int) {
         self.id = UUID()
         self.title = title
         self.wordIndex = wordIndex
@@ -42,7 +42,7 @@ struct Chapter: Identifiable, Codable {
 
 // MARK: - Sentence (the new TTS unit replacing word chunks)
 
-struct Sentence: Codable {
+struct Sentence: Codable, Sendable {
     var text: String
     var wordStartIndex: Int  // Global word index of first word in this sentence
     var wordEndIndex: Int    // Global word index of last word in this sentence

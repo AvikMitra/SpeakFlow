@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     @EnvironmentObject var library: DocumentLibrary
     @EnvironmentObject var player: AudioPlayerService
+    @EnvironmentObject var themeManager: ThemeManager
     @State private var showImporter = false
     @State private var importError: String?
     @State private var isImporting = false
@@ -20,7 +21,7 @@ struct LibraryView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                Color.speakBG.ignoresSafeArea()
+                themeManager.current.background.ignoresSafeArea()
 
                 if library.documents.isEmpty {
                     EmptyLibraryView { showImporter = true }
@@ -53,6 +54,7 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("My Library")
+            .foregroundColor(themeManager.current.text)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -85,8 +87,10 @@ struct LibraryView: View {
 
     private func openDocument(_ doc: ReadingDocument) {
         library.openDocument(doc)
-        player.load(document: doc, startAt: doc.currentWordIndex)
-        player.play()
+        DispatchQueue.main.async {
+            player.load(document: doc, startAt: doc.currentWordIndex)
+            player.play()
+        }
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {
@@ -137,24 +141,86 @@ struct LibraryView: View {
 
 struct DocumentCard: View {
     let doc: ReadingDocument
+    @EnvironmentObject var themeManager: ThemeManager
+    @EnvironmentObject var library: DocumentLibrary
     @State private var pressed = false
+
+    // Extract a short preview from the document text
+    var previewText: String {
+        let words = doc.words
+        guard words.count > 10 else { return doc.title }
+        // Skip past any title/header words at the start
+        let start = min(15, words.count - 1)
+        let end   = min(start + 30, words.count)
+        return words[start..<end].joined(separator: " ") + "…"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Cover
-            ZStack {
-                LinearGradient(colors: [doc.coverColor, doc.coverColor.opacity(0.6)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                VStack {
-                    Image(systemName: doc.type.icon)
-                        .font(.system(size: 36))
-                        .foregroundColor(.white.opacity(0.9))
-                    Text(doc.type.rawValue.uppercased())
-                        .font(.caption2).fontWeight(.bold)
-                        .foregroundColor(.white.opacity(0.7))
+            // Cover — PDF thumbnail or gradient fallback
+            ZStack(alignment: .bottomLeading) {
+                // Background: PDF thumbnail if available, else gradient
+                if let thumb = library.thumbnailImage(for: doc.id) {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 160)
+                        .clipped()
+                        .overlay(Color.black.opacity(0.25))
+                } else {
+                    LinearGradient(
+                        colors: [doc.coverColor.opacity(0.95), doc.coverColor.opacity(0.6)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                    // Faint text preview as texture for non-PDF
+                    Text(previewText)
+                        .font(.system(size: 8, design: .serif))
+                        .foregroundColor(.white.opacity(0.15))
+                        .lineLimit(8)
+                        .multilineTextAlignment(.leading)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
+
+                // Format badge top-right
+                VStack {
+                    HStack {
+                        Spacer()
+                        Text(doc.type.rawValue.uppercased())
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(.white.opacity(0.95))
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(Color.black.opacity(0.35).cornerRadius(4))
+                            .padding(8)
+                    }
+                    Spacer()
+                }
+
+                // Title + author overlay at bottom
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(doc.title)
+                        .font(.system(size: 12, weight: .bold, design: .serif))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                        .shadow(color: .black.opacity(0.6), radius: 3)
+                    if doc.author != "Unknown" {
+                        Text(doc.author)
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.85))
+                            .lineLimit(1)
+                            .shadow(color: .black.opacity(0.5), radius: 2)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    LinearGradient(
+                        colors: [.clear, Color.black.opacity(0.6)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
             }
-            .frame(height: 140)
+            .frame(height: 160)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             // Progress bar
@@ -170,10 +236,10 @@ struct DocumentCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(doc.title)
                     .font(.system(.subheadline, design: .rounded)).fontWeight(.semibold)
-                    .foregroundColor(.speakText)
+                    .foregroundColor(themeManager.current.text)
                     .lineLimit(2)
                 Text(doc.author)
-                    .font(.caption).foregroundColor(.speakSubtext)
+                    .font(.caption).foregroundColor(themeManager.current.subtext)
                     .lineLimit(1)
 
                 HStack {
@@ -181,14 +247,14 @@ struct DocumentCard: View {
                         .font(.caption2).foregroundColor(.speakAccent)
                     Spacer()
                     Text("\(Int(doc.readingProgress * 100))%")
-                        .font(.caption2).foregroundColor(.speakSubtext)
+                        .font(.caption2).foregroundColor(themeManager.current.subtext)
                 }
                 .padding(.top, 2)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
         }
-        .background(Color.speakCard)
+        .background(themeManager.current.surface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
         .scaleEffect(pressed ? 0.97 : 1)
@@ -201,16 +267,17 @@ struct DocumentCard: View {
 
 struct EmptyLibraryView: View {
     let action: () -> Void
+    @EnvironmentObject var themeManager: ThemeManager
     var body: some View {
         VStack(spacing: 24) {
             Image(systemName: "books.vertical")
                 .font(.system(size: 64))
-                .foregroundColor(.speakSubtext)
+                .foregroundColor(themeManager.current.subtext)
             Text("Your Library is Empty")
-                .font(.title2.bold()).foregroundColor(.speakText)
+                .font(.title2.bold()).foregroundColor(themeManager.current.text)
             Text("Import a PDF, EPUB, DOCX, or TXT file to start listening.")
                 .multilineTextAlignment(.center)
-                .foregroundColor(.speakSubtext)
+                .foregroundColor(themeManager.current.subtext)
                 .padding(.horizontal, 32)
             Button(action: action) {
                 Label("Import Document", systemImage: "plus")
@@ -222,6 +289,6 @@ struct EmptyLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.speakBG)
+        .background(themeManager.current.background)
     }
 }

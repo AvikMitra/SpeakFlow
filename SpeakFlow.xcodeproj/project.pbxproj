@@ -6,6 +6,14 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		1BC62BA52FA96AAF00ACF066 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 1BC62BA42FA96AAF00ACF066 /* ZIPFoundation */; };
+		1BC62BFC2FA97BE800ACF066 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BC62BFB2FA97BE800ACF066 /* WidgetKit.framework */; };
+		1BC62BFE2FA97BE800ACF066 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BC62BFD2FA97BE800ACF066 /* SwiftUI.framework */; };
+		1BC62C0D2FA97BEA00ACF066 /* SpeakFlowWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1BC62BF92FA97BE700ACF066 /* SpeakFlowWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		1BFF3D292FAA65F2004843EE /* .gitignore in Resources */ = {isa = PBXBuildFile; fileRef = 1BFF3D282FAA65E7004843EE /* .gitignore */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		1BC62B632FA9687900ACF066 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -21,17 +29,73 @@
 			remoteGlobalIDString = 1BC62B522FA9687600ACF066;
 			remoteInfo = SpeakFlow;
 		};
+		1BC62C0B2FA97BEA00ACF066 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1BC62B4B2FA9687600ACF066 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1BC62BF82FA97BE700ACF066;
+			remoteInfo = SpeakFlowWidgetExtension;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		1BC62C122FA97BEA00ACF066 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1BC62C0D2FA97BEA00ACF066 /* SpeakFlowWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		1BC62B532FA9687600ACF066 /* SpeakFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpeakFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1BC62B622FA9687900ACF066 /* SpeakFlowTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpeakFlowTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1BC62B6C2FA9687900ACF066 /* SpeakFlowUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpeakFlowUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1BC62BF92FA97BE700ACF066 /* SpeakFlowWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SpeakFlowWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		1BC62BFB2FA97BE800ACF066 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		1BC62BFD2FA97BE800ACF066 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		1BC62C172FA97D9000ACF066 /* SpeakFlowWidgetExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SpeakFlowWidgetExtension.entitlements; sourceTree = "<group>"; };
+		1BFF3D282FAA65E7004843EE /* .gitignore */ = {isa = PBXFileReference; lastKnownFileType = text; path = .gitignore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		1BC62C0E2FA97BEA00ACF066 /* Exceptions for "SpeakFlowWidget" folder in "SpeakFlowWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Assets.xcassets,
+				Info.plist,
+			);
+			target = 1BC62BF82FA97BE700ACF066 /* SpeakFlowWidgetExtension */;
+		};
+		1BC62C142FA97CE900ACF066 /* Exceptions for "SpeakFlow" folder in "SpeakFlowWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Utilities/ColorExtensions.swift,
+				Utilities/WidgetSharedData.swift,
+			);
+			target = 1BC62BF82FA97BE700ACF066 /* SpeakFlowWidgetExtension */;
+		};
+		1BC62C192FA9814E00ACF066 /* Exceptions for "SpeakFlow" folder in "SpeakFlow" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 1BC62B522FA9687600ACF066 /* SpeakFlow */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		1BC62B552FA9687600ACF066 /* SpeakFlow */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1BC62C192FA9814E00ACF066 /* Exceptions for "SpeakFlow" folder in "SpeakFlow" target */,
+				1BC62C142FA97CE900ACF066 /* Exceptions for "SpeakFlow" folder in "SpeakFlowWidgetExtension" target */,
+			);
 			path = SpeakFlow;
 			sourceTree = "<group>";
 		};
@@ -45,6 +109,14 @@
 			path = SpeakFlowUITests;
 			sourceTree = "<group>";
 		};
+		1BC62BFF2FA97BE800ACF066 /* SpeakFlowWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1BC62C0E2FA97BEA00ACF066 /* Exceptions for "SpeakFlowWidget" folder in "SpeakFlowWidgetExtension" target */,
+			);
+			path = SpeakFlowWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -52,6 +124,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1BC62BA52FA96AAF00ACF066 /* ZIPFoundation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -69,15 +142,28 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1BC62BF62FA97BE700ACF066 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1BC62BFE2FA97BE800ACF066 /* SwiftUI.framework in Frameworks */,
+				1BC62BFC2FA97BE800ACF066 /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		1BC62B4A2FA9687600ACF066 = {
 			isa = PBXGroup;
 			children = (
+				1BC62C172FA97D9000ACF066 /* SpeakFlowWidgetExtension.entitlements */,
+				1BFF3D282FAA65E7004843EE /* .gitignore */,
 				1BC62B552FA9687600ACF066 /* SpeakFlow */,
 				1BC62B652FA9687900ACF066 /* SpeakFlowTests */,
 				1BC62B6F2FA9687900ACF066 /* SpeakFlowUITests */,
+				1BC62BFF2FA97BE800ACF066 /* SpeakFlowWidget */,
+				1BC62BFA2FA97BE800ACF066 /* Frameworks */,
 				1BC62B542FA9687600ACF066 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -88,8 +174,18 @@
 				1BC62B532FA9687600ACF066 /* SpeakFlow.app */,
 				1BC62B622FA9687900ACF066 /* SpeakFlowTests.xctest */,
 				1BC62B6C2FA9687900ACF066 /* SpeakFlowUITests.xctest */,
+				1BC62BF92FA97BE700ACF066 /* SpeakFlowWidgetExtension.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		1BC62BFA2FA97BE800ACF066 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				1BC62BFB2FA97BE800ACF066 /* WidgetKit.framework */,
+				1BC62BFD2FA97BE800ACF066 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -102,16 +198,19 @@
 				1BC62B4F2FA9687600ACF066 /* Sources */,
 				1BC62B502FA9687600ACF066 /* Frameworks */,
 				1BC62B512FA9687600ACF066 /* Resources */,
+				1BC62C122FA97BEA00ACF066 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				1BC62C0C2FA97BEA00ACF066 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				1BC62B552FA9687600ACF066 /* SpeakFlow */,
 			);
 			name = SpeakFlow;
 			packageProductDependencies = (
+				1BC62BA42FA96AAF00ACF066 /* ZIPFoundation */,
 			);
 			productName = SpeakFlow;
 			productReference = 1BC62B532FA9687600ACF066 /* SpeakFlow.app */;
@@ -163,6 +262,28 @@
 			productReference = 1BC62B6C2FA9687900ACF066 /* SpeakFlowUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		1BC62BF82FA97BE700ACF066 /* SpeakFlowWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1BC62C0F2FA97BEA00ACF066 /* Build configuration list for PBXNativeTarget "SpeakFlowWidgetExtension" */;
+			buildPhases = (
+				1BC62BF52FA97BE700ACF066 /* Sources */,
+				1BC62BF62FA97BE700ACF066 /* Frameworks */,
+				1BC62BF72FA97BE700ACF066 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1BC62BFF2FA97BE800ACF066 /* SpeakFlowWidget */,
+			);
+			name = SpeakFlowWidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = SpeakFlowWidgetExtension;
+			productReference = 1BC62BF92FA97BE700ACF066 /* SpeakFlowWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -184,6 +305,9 @@
 						CreatedOnToolsVersion = 26.1;
 						TestTargetID = 1BC62B522FA9687600ACF066;
 					};
+					1BC62BF82FA97BE700ACF066 = {
+						CreatedOnToolsVersion = 26.1;
+					};
 				};
 			};
 			buildConfigurationList = 1BC62B4E2FA9687600ACF066 /* Build configuration list for PBXProject "SpeakFlow" */;
@@ -195,6 +319,9 @@
 			);
 			mainGroup = 1BC62B4A2FA9687600ACF066;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				1BC62BA32FA96AAF00ACF066 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1BC62B542FA9687600ACF066 /* Products */;
 			projectDirPath = "";
@@ -203,6 +330,7 @@
 				1BC62B522FA9687600ACF066 /* SpeakFlow */,
 				1BC62B612FA9687900ACF066 /* SpeakFlowTests */,
 				1BC62B6B2FA9687900ACF066 /* SpeakFlowUITests */,
+				1BC62BF82FA97BE700ACF066 /* SpeakFlowWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -212,6 +340,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1BFF3D292FAA65F2004843EE /* .gitignore in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -223,6 +352,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		1BC62B6A2FA9687900ACF066 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1BC62BF72FA97BE700ACF066 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -253,6 +389,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1BC62BF52FA97BE700ACF066 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -265,6 +408,11 @@
 			isa = PBXTargetDependency;
 			target = 1BC62B522FA9687600ACF066 /* SpeakFlow */;
 			targetProxy = 1BC62B6D2FA9687900ACF066 /* PBXContainerItemProxy */;
+		};
+		1BC62C0C2FA97BEA00ACF066 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1BC62BF82FA97BE700ACF066 /* SpeakFlowWidgetExtension */;
+			targetProxy = 1BC62C0B2FA97BEA00ACF066 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -393,10 +541,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = SpeakFlow/SpeakFlow.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = X6489M4PNJ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SpeakFlow/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -407,7 +558,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = AM.SpeakFlow;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avikmitra.speakflow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -424,10 +575,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = SpeakFlow/SpeakFlow.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = X6489M4PNJ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SpeakFlow/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -438,7 +592,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = AM.SpeakFlow;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avikmitra.speakflow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -530,6 +684,68 @@
 			};
 			name = Release;
 		};
+		1BC62C102FA97BEA00ACF066 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = SpeakFlowWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = X6489M4PNJ;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SpeakFlowWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = SpeakFlowWidget;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avikmitra.speakflow.SpeakFlowWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		1BC62C112FA97BEA00ACF066 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = SpeakFlowWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = X6489M4PNJ;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SpeakFlowWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = SpeakFlowWidget;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avikmitra.speakflow.SpeakFlowWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -569,7 +785,35 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		1BC62C0F2FA97BEA00ACF066 /* Build configuration list for PBXNativeTarget "SpeakFlowWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1BC62C102FA97BEA00ACF066 /* Debug */,
+				1BC62C112FA97BEA00ACF066 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		1BC62BA32FA96AAF00ACF066 /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.9.20;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1BC62BA42FA96AAF00ACF066 /* ZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1BC62BA32FA96AAF00ACF066 /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ZIPFoundation;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 1BC62B4B2FA9687600ACF066 /* Project object */;
 }

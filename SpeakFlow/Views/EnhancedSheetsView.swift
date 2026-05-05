@@ -29,8 +29,12 @@ struct ChaptersSheet: View {
                     List {
                         ForEach(Array(chapters.enumerated()), id: \.element.id) { idx, chapter in
                             Button {
-                                player.seekToChapter(idx)
+                                // Dismiss first, then seek — prevents double-fire
+                                // from the sheet dismissal animation
                                 dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                    player.seekToChapter(idx)
+                                }
                             } label: {
                                 HStack(spacing: 14) {
                                     // Chapter number bubble
@@ -260,7 +264,7 @@ struct AudioSettingsSheet: View {
                                 }
                                 Slider(value: $pitch, in: 0.5...2.0, step: 0.05)
                                     .accentColor(.speakAccent)
-                                    .onChange(of: pitch) { player.setPitch($0) }
+                                    .onChange(of: pitch) { _, newPitch in player.setPitch(newPitch) }
 
                                 HStack {
                                     Text("Low").font(.caption2).foregroundColor(.speakSubtext)
@@ -356,7 +360,9 @@ struct AudioSettingsSheet: View {
     }
 }
 
-// MARK: - Focus Mode View (paragraph context view)
+// MARK: - Focus Mode View
+// Shows sentences around the current one. Auto-scrolls to keep current centred.
+// Each sentence is tappable to seek audio to that point.
 
 struct FocusModeView: View {
     let words: [String]
@@ -366,48 +372,55 @@ struct FocusModeView: View {
     let theme: ReadingTheme
     let onTapSentence: (Int) -> Void
 
-    private var contextRange: Range<Int> {
-        let start = max(0, currentSentenceIndex - 2)
-        let end   = min(sentences.count, currentSentenceIndex + 4)
-        return start..<end
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(contextRange.enumerated()), id: \.offset) { _, sentIdx in
-                        let sentence = sentences[sentIdx]
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(sentences.enumerated()), id: \.offset) { sentIdx, sentence in
                         let isCurrent = sentIdx == currentSentenceIndex
                         let isPast    = sentIdx < currentSentenceIndex
 
                         Text(sentence.text)
-                            .font(.system(
-                                size: isCurrent ? fontSize + 2 : fontSize - 2,
-                                design: .serif
-                            ))
+                            .font(.system(size: isCurrent ? fontSize + 1 : fontSize - 1,
+                                          design: .serif))
+                            .fontWeight(isCurrent ? .semibold : .regular)
                             .foregroundColor(
                                 isCurrent ? theme.text :
-                                isPast    ? theme.subtext.opacity(0.6) :
-                                            theme.text.opacity(0.45)
+                                isPast    ? theme.subtext.opacity(0.5) :
+                                            theme.text.opacity(0.4)
                             )
-                            .lineSpacing(isCurrent ? 8 : 4)
-                            .fontWeight(isCurrent ? .medium : .regular)
-                            .padding(.vertical, isCurrent ? 10 : 4)
+                            .lineSpacing(isCurrent ? 7 : 3)
+                            .padding(.vertical, isCurrent ? 12 : 4)
                             .padding(.horizontal, 20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                isCurrent
-                                    ? theme.highlight.opacity(0.08)
-                                        .cornerRadius(8)
-                                        .padding(.horizontal, 12)
-                                    : nil
+                                Group {
+                                    if isCurrent {
+                                        theme.highlight.opacity(0.1)
+                                    } else {
+                                        Color.clear
+                                    }
+                                }
+                                .cornerRadius(10)
                             )
-                            .animation(.easeInOut(duration: 0.25), value: currentSentenceIndex)
+                            .id(sentIdx)
                             .onTapGesture { onTapSentence(sentIdx) }
                     }
                 }
                 .padding(.vertical, 20)
                 .padding(.bottom, 220)
+            }
+            // Auto-scroll to current sentence whenever it changes
+            .onChange(of: currentSentenceIndex) { _, idx in
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    proxy.scrollTo(idx, anchor: .center)
+                }
+            }
+            // Scroll to position on first appear
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    proxy.scrollTo(currentSentenceIndex, anchor: .center)
+                }
             }
         }
     }
