@@ -1,0 +1,414 @@
+import SwiftUI
+
+// MARK: - Chapters Sheet
+
+struct ChaptersSheet: View {
+    @EnvironmentObject var player: AudioPlayerService
+    @EnvironmentObject var library: DocumentLibrary
+    @Environment(\.dismiss) var dismiss
+
+    var doc: ReadingDocument
+    var chapters: [Chapter] { doc.chapters }
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color.speakBG.ignoresSafeArea()
+
+                if chapters.isEmpty || (chapters.count == 1 && chapters[0].title == "Start") {
+                    VStack(spacing: 16) {
+                        Image(systemName: "list.bullet.rectangle")
+                            .font(.system(size: 48)).foregroundColor(.speakSubtext)
+                        Text("No Chapters Detected")
+                            .font(.title3.bold()).foregroundColor(.speakText)
+                        Text("This document doesn't have detectable chapter headings.")
+                            .foregroundColor(.speakSubtext)
+                            .multilineTextAlignment(.center).padding(.horizontal, 32)
+                    }
+                } else {
+                    List {
+                        ForEach(Array(chapters.enumerated()), id: \.element.id) { idx, chapter in
+                            Button {
+                                player.seekToChapter(idx)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 14) {
+                                    // Chapter number bubble
+                                    ZStack {
+                                        Circle()
+                                            .fill(idx == player.currentChapterIndex
+                                                  ? Color.speakAccent : Color.speakSurface)
+                                            .frame(width: 36, height: 36)
+                                        Text("\(idx + 1)")
+                                            .font(.system(.caption, design: .rounded).bold())
+                                            .foregroundColor(idx == player.currentChapterIndex
+                                                             ? .white : .speakSubtext)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(chapter.title)
+                                            .font(.subheadline.bold())
+                                            .foregroundColor(idx == player.currentChapterIndex
+                                                             ? .speakAccent : .speakText)
+                                            .lineLimit(2)
+                                        Text("Word \(chapter.wordIndex + 1)")
+                                            .font(.caption2).foregroundColor(.speakSubtext)
+                                    }
+
+                                    Spacer()
+
+                                    if idx == player.currentChapterIndex {
+                                        Image(systemName: "speaker.wave.2.fill")
+                                            .font(.caption)
+                                            .foregroundColor(.speakAccent)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
+                            .listRowBackground(Color.speakCard)
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .navigationTitle("Chapters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }.foregroundColor(.speakAccent)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+// MARK: - Theme Picker Sheet
+
+struct ThemePickerSheet: View {
+    @EnvironmentObject var themeManager: ThemeManager
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color.speakBG.ignoresSafeArea()
+
+                VStack(spacing: 20) {
+                    Text("Choose your reading environment")
+                        .font(.subheadline).foregroundColor(.speakSubtext)
+                        .padding(.top, 8)
+
+                    VStack(spacing: 12) {
+                        ForEach(ReadingTheme.allCases, id: \.self) { theme in
+                            ThemeRow(theme: theme, isSelected: themeManager.current == theme) {
+                                withAnimation(.spring(response: 0.3)) {
+                                    themeManager.current = theme
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+
+                    Spacer()
+                }
+            }
+            .navigationTitle("Reading Theme")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }.foregroundColor(.speakAccent)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+struct ThemeRow: View {
+    let theme: ReadingTheme
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                // Preview swatch
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(theme.background)
+                        .frame(width: 52, height: 36)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(theme.isDark ? Color.white.opacity(0.1) : Color.black.opacity(0.1), lineWidth: 1)
+                        )
+                    // Mini text lines
+                    VStack(spacing: 3) {
+                        Capsule().fill(theme.text.opacity(0.7)).frame(width: 28, height: 3)
+                        Capsule().fill(theme.subtext.opacity(0.5)).frame(width: 20, height: 2)
+                        Capsule().fill(theme.highlight).frame(width: 14, height: 3)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Image(systemName: theme.icon)
+                            .font(.caption).foregroundColor(theme.highlight)
+                        Text(theme.rawValue)
+                            .font(.subheadline.bold()).foregroundColor(.speakText)
+                    }
+                    Text(themeDescription(theme))
+                        .font(.caption).foregroundColor(.speakSubtext)
+                }
+
+                Spacer()
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.speakAccent).font(.title3)
+                }
+            }
+            .padding(14)
+            .background(Color.speakCard.cornerRadius(14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(isSelected ? Color.speakAccent : Color.clear, lineWidth: 2)
+            )
+        }
+        .scaleEffect(isSelected ? 1.01 : 1.0)
+        .animation(.spring(response: 0.25), value: isSelected)
+    }
+
+    private func themeDescription(_ t: ReadingTheme) -> String {
+        switch t {
+        case .dark:  return "Easy on eyes in low light"
+        case .oled:  return "True black — saves battery on OLED screens"
+        case .sepia: return "Warm, paper-like — great for long sessions"
+        case .paper: return "Bright, clean — best in daylight"
+        }
+    }
+}
+
+// MARK: - Pitch & Voice Sheet (combined per-doc audio settings)
+
+struct AudioSettingsSheet: View {
+    @EnvironmentObject var player: AudioPlayerService
+    @EnvironmentObject var library: DocumentLibrary
+    @Environment(\.dismiss) var dismiss
+
+    var docID: UUID?
+
+    @State private var pitch: Float = 1.0
+    @State private var selectedVoiceID: String = ""
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color.speakBG.ignoresSafeArea()
+
+                ScrollView {
+                    VStack(spacing: 24) {
+
+                        // ── Voice ──
+                        sectionCard("Voice", icon: "waveform") {
+                            VStack(spacing: 0) {
+                                ForEach(player.availableVoices) { voice in
+                                    Button {
+                                        selectedVoiceID = voice.id
+                                        player.selectedVoice = voice
+                                    } label: {
+                                        HStack {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                HStack {
+                                                    Text(voice.name)
+                                                        .font(.subheadline.bold()).foregroundColor(.speakText)
+                                                    if voice.isEnhanced {
+                                                        Text(voice.quality)
+                                                            .font(.caption2.bold())
+                                                            .foregroundColor(.speakAccent)
+                                                            .padding(.horizontal, 5).padding(.vertical, 2)
+                                                            .background(Color.speakAccent.opacity(0.15))
+                                                            .clipShape(Capsule())
+                                                    }
+                                                }
+                                                Text(voice.language).font(.caption).foregroundColor(.speakSubtext)
+                                            }
+                                            Spacer()
+                                            if selectedVoiceID == voice.id {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .foregroundColor(.speakAccent)
+                                            }
+                                        }
+                                        .padding(.vertical, 10).padding(.horizontal, 16)
+                                    }
+                                    Divider().background(Color.speakSurface).padding(.leading, 16)
+                                }
+                            }
+                        }
+
+                        // ── Pitch ──
+                        sectionCard("Pitch", icon: "music.note") {
+                            VStack(spacing: 12) {
+                                HStack {
+                                    Text("Voice Pitch")
+                                        .font(.subheadline).foregroundColor(.speakText)
+                                    Spacer()
+                                    Text(pitchLabel(pitch))
+                                        .font(.system(.subheadline, design: .monospaced).bold())
+                                        .foregroundColor(.speakAccent)
+                                }
+                                Slider(value: $pitch, in: 0.5...2.0, step: 0.05)
+                                    .accentColor(.speakAccent)
+                                    .onChange(of: pitch) { player.setPitch($0) }
+
+                                HStack {
+                                    Text("Low").font(.caption2).foregroundColor(.speakSubtext)
+                                    Spacer()
+                                    Text("Normal").font(.caption2).foregroundColor(.speakSubtext)
+                                    Spacer()
+                                    Text("High").font(.caption2).foregroundColor(.speakSubtext)
+                                }
+
+                                // Preset pitch buttons
+                                HStack(spacing: 10) {
+                                    ForEach([("Low", Float(0.75)), ("Normal", Float(1.0)), ("High", Float(1.35))], id: \.0) { label, val in
+                                        Button {
+                                            pitch = val
+                                            player.setPitch(val)
+                                        } label: {
+                                            Text(label)
+                                                .font(.caption.bold())
+                                                .foregroundColor(abs(pitch - val) < 0.05 ? .white : .speakText)
+                                                .frame(maxWidth: .infinity).padding(.vertical, 8)
+                                                .background(abs(pitch - val) < 0.05
+                                                            ? Color.speakAccent : Color.speakSurface)
+                                                .cornerRadius(8)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(16)
+                        }
+
+                        // ── Save to document ──
+                        if docID != nil {
+                            Button {
+                                saveToDocument()
+                                dismiss()
+                            } label: {
+                                Text("Save as Default for This Book")
+                                    .font(.subheadline.bold()).foregroundColor(.white)
+                                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                                    .background(Color.speakAccent).cornerRadius(14)
+                            }
+                            .padding(.horizontal, 20)
+                        }
+
+                        Spacer(minLength: 40)
+                    }
+                    .padding(.top, 20)
+                }
+            }
+            .navigationTitle("Audio Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }.foregroundColor(.speakAccent)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear {
+            pitch = player.pitchMultiplier
+            selectedVoiceID = player.selectedVoice?.id ?? ""
+        }
+    }
+
+    private func pitchLabel(_ p: Float) -> String {
+        if abs(p - 1.0) < 0.03 { return "Normal" }
+        if p < 1.0 { return String(format: "%.2f× (Lower)", p) }
+        return String(format: "%.2f× (Higher)", p)
+    }
+
+    private func saveToDocument() {
+        guard let id = docID,
+              let idx = library.documents.firstIndex(where: { $0.id == id }) else { return }
+        library.documents[idx].preferredVoiceID = player.selectedVoice?.id
+        library.documents[idx].preferredPitch = player.pitchMultiplier
+        library.documents[idx].preferredRate = player.speakingRate
+    }
+
+    @ViewBuilder
+    private func sectionCard<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.caption.bold()).foregroundColor(.speakAccent)
+                Text(title.uppercased())
+                    .font(.caption.bold()).foregroundColor(.speakSubtext).tracking(1.2)
+            }
+            .padding(.horizontal, 20).padding(.bottom, 8)
+
+            VStack(spacing: 0) { content() }
+                .background(Color.speakCard.cornerRadius(16))
+                .padding(.horizontal, 20)
+        }
+    }
+}
+
+// MARK: - Focus Mode View (paragraph context view)
+
+struct FocusModeView: View {
+    let words: [String]
+    let sentences: [Sentence]
+    let currentSentenceIndex: Int
+    let fontSize: CGFloat
+    let theme: ReadingTheme
+    let onTapSentence: (Int) -> Void
+
+    private var contextRange: Range<Int> {
+        let start = max(0, currentSentenceIndex - 2)
+        let end   = min(sentences.count, currentSentenceIndex + 4)
+        return start..<end
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(contextRange.enumerated()), id: \.offset) { _, sentIdx in
+                        let sentence = sentences[sentIdx]
+                        let isCurrent = sentIdx == currentSentenceIndex
+                        let isPast    = sentIdx < currentSentenceIndex
+
+                        Text(sentence.text)
+                            .font(.system(
+                                size: isCurrent ? fontSize + 2 : fontSize - 2,
+                                design: .serif
+                            ))
+                            .foregroundColor(
+                                isCurrent ? theme.text :
+                                isPast    ? theme.subtext.opacity(0.6) :
+                                            theme.text.opacity(0.45)
+                            )
+                            .lineSpacing(isCurrent ? 8 : 4)
+                            .fontWeight(isCurrent ? .medium : .regular)
+                            .padding(.vertical, isCurrent ? 10 : 4)
+                            .padding(.horizontal, 20)
+                            .background(
+                                isCurrent
+                                    ? theme.highlight.opacity(0.08)
+                                        .cornerRadius(8)
+                                        .padding(.horizontal, 12)
+                                    : nil
+                            )
+                            .animation(.easeInOut(duration: 0.25), value: currentSentenceIndex)
+                            .onTapGesture { onTapSentence(sentIdx) }
+                    }
+                }
+                .padding(.vertical, 20)
+                .padding(.bottom, 220)
+            }
+        }
+    }
+}
