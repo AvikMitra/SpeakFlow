@@ -30,7 +30,7 @@ nonisolated enum PlayerState: Equatable, Sendable { case idle, playing, paused }
 // MARK: - Stamped Utterance
 // Every utterance carries the generation it was created in.
 // didFinish only acts if the utterance's generation matches current.
-private class StampedUtterance: AVSpeechUtterance, @unchecked Sendable {
+private class StampedUtterance: AVSpeechUtterance {
     var generation: Int = 0
     var sentenceIndex: Int = 0
 }
@@ -181,7 +181,6 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         playhead             = idx
         currentSentenceIndex = idx
         currentWordIndex     = sentences[idx].wordStartIndex
-        print("🟡 seekToSentence[\(idx)] word=\(sentences[idx].wordStartIndex) '\(String(sentences[idx].text.prefix(30)))'")
         if wasPlaying { play() }
     }
 
@@ -248,7 +247,6 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         synth.stopSpeaking(at: .immediate)
         generation += 1
         state = .idle
-        print("⚫️ hardStop gen=\(generation)")
     }
 
     // MARK: - Core: speakAt
@@ -272,14 +270,26 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         currentSentenceIndex = sentIdx
         currentWordIndex     = sentence.wordStartIndex
         onWordChange?(sentence.wordStartIndex)
-        print("🔵 speakAt[\(sentIdx)] word=\(sentence.wordStartIndex) '\(String(sentence.text.prefix(30)))'")
 
-        let utt = StampedUtterance(string: sentence.text)
-        utt.generation    = generation          // stamp with current generation
-        utt.sentenceIndex = sentIdx
-        utt.rate          = speakingRate
-        utt.pitchMultiplier = pitchMultiplier
-        applyVoice(to: utt)
+        // SpeechEngine analyses context and constructs the utterance
+        // with appropriate prosody (rate/pitch per content type).
+        // All voice and prosody logic lives in SpeechEngine — never here.
+        var instruction = SpeechEngine.analyseContext(
+            text: sentence.text,
+            baseRate:  speakingRate,
+            basePitch: pitchMultiplier,
+            voiceID:   selectedVoice?.id
+        )
+        instruction.sentenceIndex = sentIdx
+        instruction.generation    = generation
+
+        let base = SpeechEngine.makeUtterance(for: instruction)
+        let utt  = StampedUtterance(string: sentence.text)
+        utt.generation      = generation
+        utt.sentenceIndex   = sentIdx
+        utt.rate            = base.rate
+        utt.pitchMultiplier = base.pitchMultiplier
+        utt.voice           = base.voice
         synth.speak(utt)
     }
 
@@ -288,22 +298,15 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         let end  = min(wordIdx + 25, words.count)
         let text = words[wordIdx..<end].joined(separator: " ")
         let utt  = StampedUtterance(string: text)
-        utt.generation    = generation
-        utt.sentenceIndex = -1
-        utt.rate          = speakingRate
+        utt.generation      = generation
+        utt.sentenceIndex   = -1
+        utt.rate            = speakingRate
         utt.pitchMultiplier = pitchMultiplier
-        applyVoice(to: utt)
+        SpeechEngine.applyVoice(to: utt, voiceID: selectedVoice?.id)
         synth.speak(utt)
     }
 
-    private func applyVoice(to utt: AVSpeechUtterance) {
-        if let vid = selectedVoice?.id,
-           let v   = AVSpeechSynthesisVoice(identifier: vid) {
-            utt.voice = v
-        } else {
-            utt.voice = AVSpeechSynthesisVoice(language: "en-US")
-        }
-    }
+    // Voice is now applied by SpeechEngine.makeUtterance() above
 
     // MARK: - Delegate
 
@@ -311,46 +314,57 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
                            willSpeakRangeOfSpeechString charRange: NSRange,
                            utterance: AVSpeechUtterance) {
         guard let stamped = utterance as? StampedUtterance,
-              stamped.generation == generation else { return }
+              stamped.generation == generation,
+              stamped.sentenceIndex == currentSentenceIndex,
+              !sentences.isEmpty,
+              stamped.sentenceIndex >= 0,
+              stamped.sentenceIndex < sentences.count else { return }
 
-        if !sentences.isEmpty, stamped.sentenceIndex >= 0,
-           stamped.sentenceIndex < sentences.count,
-           // KEY FIX: ignore late callbacks from previous utterance.
-           // willSpeakRange can fire out of order on iOS — a callback from
-           // sentence N can arrive after didFinish has already advanced to N+1.
-           // Without this guard, currentWordIndex gets reset back to sentence N's
-           // position while audio is already playing sentence N+1.
-           stamped.sentenceIndex == currentSentenceIndex {
-            let sentence = sentences[stamped.sentenceIndex]
-            
-            // Count words in the text UP TO the START of the current word range
-            // charRange.location is the start of the word currently being spoken
-            let spokenText = utterance.speechString as NSString
-            let prefix = spokenText.substring(to: charRange.location)
-            
-            // Use same word boundary algorithm as tokenizer
-            var wordsBefore = 0
-            (prefix as String).enumerateSubstrings(
-                in: (prefix as String).startIndex...,
-                options: [.byWords]
-            ) { w, _, _, _ in
-                if w != nil { wordsBefore += 1 }
+        let sentence = sentences[stamped.sentenceIndex]
+
+        // APPROACH: walk sentence.text word-by-word using the same
+        // enumerateSubstrings(.byWords) the tokenizer used, and find
+        // which word's character range contains charRange.location.
+        //
+        // This avoids ALL drift from:
+        // - contractions ("I've" → 1 TTS word vs 2 tokenizer words)
+        // - punctuation callbacks (charRange fires for "," which isn't a word)
+        // - inline tag joins in EPUB ("word</em>word" → "word word" after fix)
+        //
+        // By matching on character position in the sentence string directly,
+        // we find the word index the TTS is actually at, not an approximation.
+
+        let sentText = sentence.text
+        let targetLoc = charRange.location  // UTF-16 offset of currently spoken token
+
+        var foundOffset: Int? = nil
+        var wordIdx = 0
+
+        sentText.enumerateSubstrings(in: sentText.startIndex..., options: [.byWords]) { _, range, _, stop in
+            let nsRange = NSRange(range, in: sentText)
+            // Check if the current TTS token location falls within this word's range
+            // Use a small tolerance: TTS charRange.location may point to start of word
+            // or just inside it depending on preceding punctuation
+            if nsRange.location <= targetLoc && targetLoc < nsRange.location + nsRange.length {
+                foundOffset = wordIdx
+                stop = true
             }
-            
-            // wordsBefore = number of complete words before current word
-            // so current word index = wordsBefore (0-based into sentence)
-            let sentenceOffset = max(0, wordsBefore)
-            let global = min(sentence.wordStartIndex + sentenceOffset, sentence.wordEndIndex)
-            
-            if global != currentWordIndex {
-                currentWordIndex = global
-                onWordChange?(global)
-                updateNowPlayingProgress()
+            // Also catch: TTS is past the end of this word but before next
+            // (i.e. speaking punctuation after this word)
+            if nsRange.location > targetLoc && foundOffset == nil {
+                foundOffset = max(0, wordIdx - 1)
+                stop = true
             }
-            // Log every 5th word to see pattern without flooding
-            if global % 5 == 0 {
-                print("🟢 willSpeak sent=\(stamped.sentenceIndex)/cur=\(currentSentenceIndex) word=\(global)")
-            }
+            wordIdx += 1
+        }
+
+        let offset = foundOffset ?? wordIdx  // if past all words, use last
+        let global = min(sentence.wordStartIndex + offset, sentence.wordEndIndex)
+
+        if global != currentWordIndex {
+            currentWordIndex = global
+            onWordChange?(global)
+            updateNowPlayingProgress()
         }
     }
 

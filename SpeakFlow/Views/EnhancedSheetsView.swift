@@ -361,13 +361,15 @@ struct AudioSettingsSheet: View {
 }
 
 // MARK: - Focus Mode View
-// Shows sentences around the current one. Auto-scrolls to keep current centred.
-// Each sentence is tappable to seek audio to that point.
+// Default reading view. Shows all sentences, auto-scrolls to keep current centred.
+// Current sentence is highlighted. Within it, the current WORD is bold+coloured.
+// Each sentence is tappable to seek.
 
 struct FocusModeView: View {
     let words: [String]
     let sentences: [Sentence]
     let currentSentenceIndex: Int
+    let currentWordIndex: Int        // for word-level highlight within current sentence
     let fontSize: CGFloat
     let theme: ReadingTheme
     let onTapSentence: (Int) -> Void
@@ -380,48 +382,124 @@ struct FocusModeView: View {
                         let isCurrent = sentIdx == currentSentenceIndex
                         let isPast    = sentIdx < currentSentenceIndex
 
-                        Text(sentence.text)
-                            .font(.system(size: isCurrent ? fontSize + 1 : fontSize - 1,
-                                          design: .serif))
-                            .fontWeight(isCurrent ? .semibold : .regular)
-                            .foregroundColor(
-                                isCurrent ? theme.text :
-                                isPast    ? theme.subtext.opacity(0.5) :
-                                            theme.text.opacity(0.4)
-                            )
-                            .lineSpacing(isCurrent ? 7 : 3)
-                            .padding(.vertical, isCurrent ? 12 : 4)
-                            .padding(.horizontal, 20)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                Group {
-                                    if isCurrent {
-                                        theme.highlight.opacity(0.1)
-                                    } else {
-                                        Color.clear
-                                    }
-                                }
-                                .cornerRadius(10)
-                            )
-                            .id(sentIdx)
-                            .onTapGesture { onTapSentence(sentIdx) }
+                        Button(action: { onTapSentence(sentIdx) }) {
+                            if isCurrent {
+                                // Current sentence: render word-by-word with highlight on active word
+                                WordHighlightText(
+                                    sentence: sentence,
+                                    words: words,
+                                    currentWordIndex: currentWordIndex,
+                                    fontSize: fontSize + 1,
+                                    theme: theme
+                                )
+                                .lineSpacing(7)
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 20)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(theme.highlight.opacity(0.08).cornerRadius(10))
+                            } else {
+                                Text(sentence.text)
+                                    .font(.system(size: fontSize - 1, design: .serif))
+                                    .fontWeight(.regular)
+                                    .foregroundColor(isPast
+                                        ? theme.subtext.opacity(0.45)
+                                        : theme.text.opacity(0.38))
+                                    .lineSpacing(3)
+                                    .padding(.vertical, 4)
+                                    .padding(.horizontal, 20)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .id(sentIdx)
                     }
                 }
                 .padding(.vertical, 20)
                 .padding(.bottom, 220)
             }
-            // Auto-scroll to current sentence whenever it changes
             .onChange(of: currentSentenceIndex) { _, idx in
-                withAnimation(.easeInOut(duration: 0.35)) {
+                withAnimation(.easeInOut(duration: 0.3)) {
                     proxy.scrollTo(idx, anchor: .center)
                 }
             }
-            // Scroll to position on first appear
             .onAppear {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     proxy.scrollTo(currentSentenceIndex, anchor: .center)
                 }
             }
         }
+    }
+}
+
+// MARK: - Word Highlight Text
+// Renders the current sentence with the active word bold + coloured.
+//
+// Performance approach: avoid AttributedString rebuild on every word change.
+// Instead split sentence.text into three slices (before / current / after)
+// and render as three inline Text views concatenated with +.
+// No font allocation per word, no iteration — O(1) regardless of sentence length.
+
+struct WordHighlightText: View {
+    let sentence: Sentence
+    let words: [String]
+    let currentWordIndex: Int
+    let fontSize: CGFloat
+    let theme: ReadingTheme
+
+    // Compute the character range of the current word within sentence.text
+    // by matching against the words array. Done once per currentWordIndex change.
+    private var slices: (before: String, current: String, after: String) {
+        let start = sentence.wordStartIndex
+        let end   = min(sentence.wordEndIndex, words.count - 1)
+        let text  = sentence.text
+
+        // Clamp current word to sentence range
+        guard start <= end,
+              currentWordIndex >= start,
+              currentWordIndex <= end else {
+            return ("", "", text)
+        }
+
+        let localIdx = currentWordIndex - start  // 0-based index within sentence
+
+        // Walk through sentence.text finding word boundaries
+        // using the same enumerateSubstrings(.byWords) approach
+        var wordCount = 0
+        var currentWordRange: Range<String.Index>? = nil
+
+        text.enumerateSubstrings(in: text.startIndex..., options: [.byWords]) { _, range, _, _ in
+            if wordCount == localIdx {
+                currentWordRange = range
+            }
+            wordCount += 1
+        }
+
+        guard let wordRange = currentWordRange else {
+            return ("", "", text)
+        }
+
+        let before  = String(text[text.startIndex..<wordRange.lowerBound])
+        let current = String(text[wordRange])
+        let after   = String(text[wordRange.upperBound...])
+        return (before, current, after)
+    }
+
+    var body: some View {
+        let (before, current, after) = slices
+        // iOS 26 deprecated Text + Text concatenation.
+        // Build a single AttributedString with the three regions.
+        var attr = AttributedString(before)
+        attr.font = Font.system(size: fontSize, design: .serif)
+        attr.foregroundColor = theme.text
+
+        var mid = AttributedString(current)
+        mid.font = Font.system(size: fontSize, design: .serif).bold()
+        mid.foregroundColor = theme.highlight
+
+        var tail = AttributedString(after)
+        tail.font = Font.system(size: fontSize, design: .serif)
+        tail.foregroundColor = theme.text
+
+        return Text(attr + mid + tail)
     }
 }

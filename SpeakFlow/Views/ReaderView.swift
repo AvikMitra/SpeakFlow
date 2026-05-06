@@ -20,10 +20,7 @@ struct ReaderView: View {
     @State private var showNoteInput     = false
     @State private var fontSize: CGFloat = 18
     @State private var audioOnlyMode     = false
-    @State private var focusMode         = false
     @State private var autoScroll        = true
-    // Used to force WordReaderView to re-scroll after mode switch
-    @State private var scrollTrigger: Int = 0
 
     var document: ReadingDocument? { library.currentDocument }
     var theme: ReadingTheme { themeManager.current }
@@ -38,42 +35,21 @@ struct ReaderView: View {
 
                     if audioOnlyMode {
                         AudioOnlyView(doc: doc)
-                    } else if focusMode && !doc.sentences.isEmpty {
+                    } else {
                         FocusModeView(
                             words: doc.words,
                             sentences: doc.sentences,
                             currentSentenceIndex: player.currentSentenceIndex,
+                            currentWordIndex: player.currentWordIndex,
                             fontSize: fontSize,
                             theme: theme,
                             onTapSentence: { player.seekToSentence($0) }
                         )
-                    } else {
-                        WordReaderView(
-                            words: doc.words,
-                            currentIndex: player.currentWordIndex,
-                            fontSize: fontSize,
-                            theme: theme,
-                            autoScroll: autoScroll,
-                            scrollTrigger: scrollTrigger,
-                            onWordTapped: { index in
-                                let sentIdx = doc.sentences.firstIndex(where: {
-                                    index >= $0.wordStartIndex && index <= $0.wordEndIndex
-                                }) ?? doc.sentences.firstIndex(where: {
-                                    $0.wordStartIndex >= index
-                                }) ?? 0
-                                print("👆 wordTapped word=\(index) -> sentIdx=\(sentIdx)")
-                                player.seekToSentence(sentIdx)
-                                if player.state != .playing { player.play() }
-                                library.updateProgress(docID: doc.id, wordIndex: index)
-                            }
-                        )
-                        .id("wordReader_\(focusMode)") // force full rebuild on mode switch
                     }
 
                     PlayerControlsPanel(
                         doc: doc,
                         audioOnlyMode:     $audioOnlyMode,
-                        focusMode:         $focusMode,
                         showVoicePicker:   $showVoicePicker,
                         showSpeedPicker:   $showSpeedPicker,
                         showBookmarks:     $showBookmarks,
@@ -83,17 +59,7 @@ struct ReaderView: View {
                         showAudioSettings: $showAudioSettings,
                         autoScroll:        $autoScroll,
                         theme:             theme,
-                        onBookmark:        { addBookmark(doc: doc) },
-                        onFocusToggle: {
-                            focusMode.toggle()
-                            // After switching to non-focus, trigger a scroll
-                            // to the correct position with a slight delay
-                            if !focusMode {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                    scrollTrigger += 1
-                                }
-                            }
-                        }
+                        onBookmark:        { addBookmark(doc: doc) }
                     )
                 }
                 .onChange(of: player.currentWordIndex) { _, idx in
@@ -457,7 +423,6 @@ struct UISliderRepresentable: UIViewRepresentable {
 struct PlayerControlsPanel: View {
     let doc: ReadingDocument
     @Binding var audioOnlyMode: Bool
-    @Binding var focusMode: Bool
     @Binding var showVoicePicker: Bool
     @Binding var showSpeedPicker: Bool
     @Binding var showBookmarks: Bool
@@ -468,7 +433,6 @@ struct PlayerControlsPanel: View {
     @Binding var autoScroll: Bool
     let theme: ReadingTheme
     let onBookmark: () -> Void
-    let onFocusToggle: () -> Void   // NEW: replaces the inline toggle
 
     @EnvironmentObject var player: AudioPlayerService
     @EnvironmentObject var sleepTimer: SleepTimerService
@@ -520,12 +484,6 @@ struct PlayerControlsPanel: View {
                     iconBtn("list.bullet.rectangle", "Contents", theme.subtext) { showChapters = true }
                     Spacer()
                     timerButton
-                    Spacer()
-                    iconBtn(focusMode ? "text.aligncenter" : "text.alignleft",
-                            "Focus",
-                            focusMode ? theme.highlight : theme.subtext) {
-                        onFocusToggle()
-                    }
                     Spacer()
                     iconBtn(audioOnlyMode ? "text.alignleft" : "headphones",
                             audioOnlyMode ? "Text" : "Audio",

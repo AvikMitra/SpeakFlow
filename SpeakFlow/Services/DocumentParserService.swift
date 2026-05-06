@@ -134,6 +134,8 @@ class DocumentParserService {
     // MARK: - EPUB
 
     nonisolated private static func extractEPUB(url: URL) throws -> (String, String, String) {
+        // ZIPFoundation 0.9.x — throwing init not yet available; warning is benign
+        // swiftlint:disable:next deprecated_init
         guard let archive = Archive(url: url, accessMode: .read) else {
             throw ParserError.cannotOpen("Cannot open EPUB")
         }
@@ -177,6 +179,7 @@ class DocumentParserService {
     // MARK: - DOCX
 
     nonisolated private static func extractDOCX(url: URL) throws -> (String, String, String) {
+        // swiftlint:disable:next deprecated_init
         guard let archive = Archive(url: url, accessMode: .read) else {
             throw ParserError.cannotOpen("Cannot open DOCX")
         }
@@ -218,26 +221,59 @@ class DocumentParserService {
         var sentences: [Sentence] = []
         sentences.reserveCapacity(words.count / 12)
 
+        // Pre-process text before handing to NLTokenizer.
+        // NLTokenizer treats \n as a sentence boundary, which causes problems:
+        //   1. EPUB: stripHTML inserts \n for <br>/<p> tags mid-paragraph
+        //   2. PDF: extractPageColumnAware inserts \n between every text line
+        // Result: "civility\nrequired." becomes two sentences.
+        //
+        // Fix: collapse single \n (line wrap) into space.
+        // Only \n\n+ (true paragraph break) stays as a sentence boundary.
+        let normalised = normaliseParagraphs(text)
+
         let tok = NLTokenizer(unit: .sentence)
-        tok.string = text
+        tok.string = normalised
         var wordCursor = 0
+        var rawSentences: [(text: String, wordCount: Int)] = []
 
-        tok.enumerateTokens(in: text.startIndex..<text.endIndex) { sentRange, _ in
-            let sentText = String(text[sentRange])
+        tok.enumerateTokens(in: normalised.startIndex..<normalised.endIndex) { sentRange, _ in
+            let sentText = String(normalised[sentRange])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard sentText.count > 2, sentText.contains(where: { $0.isLetter }) else { return true }
+            guard sentText.contains(where: { $0.isLetter }) else { return true }
 
-            var sentWordCount = 0
-            sentText.enumerateSubstrings(in: sentText.startIndex..., options: [.byWords]) { w, _, _, _ in
-                if w != nil { sentWordCount += 1 }
+            var wc = 0
+            sentText.enumerateSubstrings(in: sentText.startIndex..., options: [.byWords]) { w,_,_,_ in
+                if w != nil { wc += 1 }
             }
-            guard sentWordCount > 0 else { return true }
+            guard wc > 0 else { return true }
+            rawSentences.append((sentText, wc))
+            return true
+        }
 
+        // Merge micro-sentences (< 4 words) into the preceding sentence.
+        // This fixes: "Mr." / "Darcy arrived." → "Mr. Darcy arrived."
+        // and:        "required." (orphan trailing word) → appended to previous
+        // Exception: chapter headings (ALL CAPS or starts with Chapter/Part keyword)
+        // must never be merged — they are intentional standalone units.
+        var merged: [(text: String, wordCount: Int)] = []
+        for raw in rawSentences {
+            if raw.wordCount < 4, !merged.isEmpty, !isHeadingText(raw.text) {
+                let prev = merged.removeLast()
+                let joinedText = prev.text.hasSuffix(" ") ? prev.text + raw.text
+                                                          : prev.text + " " + raw.text
+                merged.append((joinedText, prev.wordCount + raw.wordCount))
+            } else {
+                merged.append(raw)
+            }
+        }
+
+        // Build Sentence structs from merged list
+        for (sentText, wc) in merged {
+            guard wordCursor < words.count else { break }
             let startIdx = wordCursor
-            let endIdx   = min(wordCursor + sentWordCount - 1, words.count - 1)
-            guard startIdx < words.count else { return false }
+            let endIdx   = min(wordCursor + wc - 1, words.count - 1)
 
-            if sentWordCount > 60 {
+            if wc > 60 {
                 let chunks = splitSentence(sentText, startIdx: startIdx, words: words)
                 sentences.append(contentsOf: chunks)
             } else {
@@ -245,21 +281,59 @@ class DocumentParserService {
                                           wordStartIndex: startIdx,
                                           wordEndIndex: endIdx))
             }
-            wordCursor += sentWordCount
-            return wordCursor < words.count
+            wordCursor += wc
         }
 
         if sentences.isEmpty {
             var i = 0
             while i < words.count {
-                let end  = min(i + 20, words.count - 1)
-                let t    = words[i...end].joined(separator: " ")
+                let end = min(i + 20, words.count - 1)
+                let t   = words[i...end].joined(separator: " ")
                 sentences.append(Sentence(text: t, wordStartIndex: i, wordEndIndex: end))
                 i += 21
             }
         }
         return sentences
     }
+
+    /// Collapse single newlines (line wraps) into spaces.
+    /// Preserves true paragraph breaks as sentence boundaries.
+    /// Returns true if text looks like a chapter/section heading.
+    /// These must not be merged into adjacent sentences.
+    nonisolated private static func isHeadingText(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = trimmed.split(separator: " ")
+        guard !words.isEmpty, words.count <= 8 else { return false }
+        // All-caps heading: "CHAPTER ONE", "PART II", "PROLOGUE"
+        let letters = trimmed.filter { $0.isLetter }
+        if !letters.isEmpty && letters == letters.uppercased() { return true }
+        // Keyword heading
+        let lower = trimmed.lowercased()
+        let keywords = ["chapter", "part", "section", "prologue", "epilogue",
+                        "introduction", "preface", "afterword", "conclusion", "interlude"]
+        return keywords.contains(where: { lower.hasPrefix($0) })
+    }
+
+    nonisolated private static func normaliseParagraphs(_ text: String) -> String {
+        let ph = "PARAGRAPHBREAK"
+        // Step 1: protect explicit double newlines
+        var t = text.replacingOccurrences(of: "\n\n", with: ph)
+        // Step 2: promote newline-after-sentence-end to paragraph break
+        // Pattern: [.!?] optionally followed by closing punctuation, then newline, then capital/quote
+        let pattern = "([.!?])" + "\n" + "(?=[A-Z])"
+        if let rx = try? NSRegularExpression(pattern: pattern) {
+            let range = NSRange(t.startIndex..., in: t)
+            t = rx.stringByReplacingMatches(in: t, range: range, withTemplate: "$1" + ph)
+        }
+        // Step 3: remaining single newlines are line wraps — collapse to space
+        t = t.replacingOccurrences(of: "\n", with: " ")
+        // Step 4: restore paragraph breaks
+        t = t.replacingOccurrences(of: ph, with: "\n\n")
+        // Step 5: collapse runs of spaces
+        t = t.replacingOccurrences(of: "  +", with: " ", options: .regularExpression)
+        return t
+    }
+
 
     nonisolated private static func splitSentence(_ text: String, startIdx: Int,
                                                    words: [String]) -> [Sentence] {
