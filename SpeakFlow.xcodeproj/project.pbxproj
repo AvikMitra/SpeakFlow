@@ -7,11 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1B2B377F2FAC00B4006B3495 /* MisakiSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 1B2B377E2FAC00B4006B3495 /* MisakiSwift */; };
+		1B2B37802FAE0CE1006B3495 /* MisakiSwift in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 1B2B377E2FAC00B4006B3495 /* MisakiSwift */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1BC62BA52FA96AAF00ACF066 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 1BC62BA42FA96AAF00ACF066 /* ZIPFoundation */; };
 		1BC62BFC2FA97BE800ACF066 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BC62BFB2FA97BE800ACF066 /* WidgetKit.framework */; };
 		1BC62BFE2FA97BE800ACF066 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BC62BFD2FA97BE800ACF066 /* SwiftUI.framework */; };
 		1BC62C0D2FA97BEA00ACF066 /* SpeakFlowWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1BC62BF92FA97BE700ACF066 /* SpeakFlowWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1BFF3D292FAA65F2004843EE /* .gitignore in Resources */ = {isa = PBXBuildFile; fileRef = 1BFF3D282FAA65E7004843EE /* .gitignore */; };
+		1BFF3D482FAB828C004843EE /* onnxruntime in Frameworks */ = {isa = PBXBuildFile; productRef = 1BFF3D472FAB828C004843EE /* onnxruntime */; };
+		1BFF3D4A2FAB828C004843EE /* onnxruntime_extensions in Frameworks */ = {isa = PBXBuildFile; productRef = 1BFF3D492FAB828C004843EE /* onnxruntime_extensions */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -39,6 +43,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		1B2B37812FAE0CE1006B3495 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				1B2B37802FAE0CE1006B3495 /* MisakiSwift in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		1BC62C122FA97BEA00ACF066 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -124,7 +139,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1BFF3D482FAB828C004843EE /* onnxruntime in Frameworks */,
 				1BC62BA52FA96AAF00ACF066 /* ZIPFoundation in Frameworks */,
+				1B2B377F2FAC00B4006B3495 /* MisakiSwift in Frameworks */,
+				1BFF3D4A2FAB828C004843EE /* onnxruntime_extensions in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -199,6 +217,7 @@
 				1BC62B502FA9687600ACF066 /* Frameworks */,
 				1BC62B512FA9687600ACF066 /* Resources */,
 				1BC62C122FA97BEA00ACF066 /* Embed Foundation Extensions */,
+				1B2B37812FAE0CE1006B3495 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -211,6 +230,9 @@
 			name = SpeakFlow;
 			packageProductDependencies = (
 				1BC62BA42FA96AAF00ACF066 /* ZIPFoundation */,
+				1BFF3D472FAB828C004843EE /* onnxruntime */,
+				1BFF3D492FAB828C004843EE /* onnxruntime_extensions */,
+				1B2B377E2FAC00B4006B3495 /* MisakiSwift */,
 			);
 			productName = SpeakFlow;
 			productReference = 1BC62B532FA9687600ACF066 /* SpeakFlow.app */;
@@ -321,6 +343,8 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				1BC62BA32FA96AAF00ACF066 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
+				1BFF3D462FAB802D004843EE /* XCRemoteSwiftPackageReference "onnxruntime-swift-package-manager" */,
+				1B2B377D2FAC00B4006B3495 /* XCRemoteSwiftPackageReference "MisakiSwift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1BC62B542FA9687600ACF066 /* Products */;
@@ -797,6 +821,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		1B2B377D2FAC00B4006B3495 /* XCRemoteSwiftPackageReference "MisakiSwift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mlalma/MisakiSwift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.0.6;
+			};
+		};
 		1BC62BA32FA96AAF00ACF066 /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
@@ -805,13 +837,36 @@
 				minimumVersion = 0.9.20;
 			};
 		};
+		1BFF3D462FAB802D004843EE /* XCRemoteSwiftPackageReference "onnxruntime-swift-package-manager" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/microsoft/onnxruntime-swift-package-manager";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.18.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		1B2B377E2FAC00B4006B3495 /* MisakiSwift */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1B2B377D2FAC00B4006B3495 /* XCRemoteSwiftPackageReference "MisakiSwift" */;
+			productName = MisakiSwift;
+		};
 		1BC62BA42FA96AAF00ACF066 /* ZIPFoundation */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 1BC62BA32FA96AAF00ACF066 /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
 			productName = ZIPFoundation;
+		};
+		1BFF3D472FAB828C004843EE /* onnxruntime */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1BFF3D462FAB802D004843EE /* XCRemoteSwiftPackageReference "onnxruntime-swift-package-manager" */;
+			productName = onnxruntime;
+		};
+		1BFF3D492FAB828C004843EE /* onnxruntime_extensions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1BFF3D462FAB802D004843EE /* XCRemoteSwiftPackageReference "onnxruntime-swift-package-manager" */;
+			productName = onnxruntime_extensions;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

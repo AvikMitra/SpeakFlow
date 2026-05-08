@@ -46,12 +46,15 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     @Published var speakingRate: Float = AVSpeechUtteranceDefaultSpeechRate
     @Published var pitchMultiplier: Float = 1.0
     @Published var selectedVoice: VoiceOption?
+    // Cached voice ID safe to read from any thread
+    private var cachedVoiceID: String?
     @Published var availableVoices: [VoiceOption] = []
     @Published var currentDocumentID: UUID?
     @Published var currentChapterIndex: Int = 0
 
     // MARK: Private
     private let synth = AVSpeechSynthesizer()
+    private let kokoroPlayer = KokoroPlayer()
 
     private var sentences: [Sentence] = []
     private var words: [String] = []
@@ -95,6 +98,7 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
                 self.availableVoices = all
                 if self.selectedVoice == nil {
                     self.selectedVoice = all.first(where: { $0.isEnhanced }) ?? all.first
+                    self.cachedVoiceID = self.selectedVoice?.id
                 }
             }
         }
@@ -102,9 +106,10 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
 
     // MARK: - Load
 
-    func load(document: ReadingDocument, startAt wordIndex: Int = 0) {
+    @MainActor func load(document: ReadingDocument, startAt wordIndex: Int = 0) {
         assert(Thread.isMainThread)
         hardStop()
+        // Kokoro model is loaded when voice is selected in picker
         sentences = document.sentences
         words     = document.words
         docTotal  = document.totalWords
@@ -135,12 +140,22 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         currentSentenceIndex = si
         currentWordIndex     = sentences.isEmpty ? wordIndex : sentences[si].wordStartIndex
         state                = .idle
+        cachedVoiceID = selectedVoice?.id
         updateNowPlaying()
+        // Pre-compute phonemes for all sentences if Kokoro is selected
+        let isKokoroActive = UserDefaults.standard.string(forKey: "voiceSource") == "kokoro"
+        if isKokoroActive && KokoroEngine.shared.isLoaded {
+            let british = (KokoroManager.shared.selectedVoice.accent == "British")
+            let items: [(index: Int, text: String, british: Bool)] = sentences.enumerated().map {
+                (index: $0.offset, text: $0.element.text, british: british)
+            }
+            KokoroEngine.shared.precomputePhonemes(sentences: items)
+        }
     }
 
     // MARK: - Transport
 
-    func play() {
+    @MainActor func play() {
         assert(Thread.isMainThread)
         guard state != .playing else { return }
         guard !sentences.isEmpty || !words.isEmpty else { return }
@@ -154,14 +169,14 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         speakAt(playhead)
     }
 
-    func pause() {
+    @MainActor func pause() {
         assert(Thread.isMainThread)
         guard state == .playing else { return }
         synth.pauseSpeaking(at: .word)
         // state updated in didPause
     }
 
-    func seek(to wordIndex: Int) {
+    @MainActor func seek(to wordIndex: Int) {
         assert(Thread.isMainThread)
         let wasPlaying = state == .playing
         hardStop()                        // bumps generation — all pending didFinish ignored
@@ -173,7 +188,7 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         if wasPlaying { play() }
     }
 
-    func seekToSentence(_ idx: Int) {
+    @MainActor func seekToSentence(_ idx: Int) {
         guard !sentences.isEmpty, idx >= 0, idx < sentences.count else { return }
         let wasPlaying = state == .playing
         hardStop()
@@ -184,7 +199,7 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         if wasPlaying { play() }
     }
 
-    func seekToChapter(_ idx: Int) {
+    @MainActor func seekToChapter(_ idx: Int) {
         guard idx >= 0, idx < chapters.count else { return }
         currentChapterIndex = idx
         let chapter = chapters[idx]
@@ -206,14 +221,20 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         }
     }
 
-    func skipForward(words n: Int = 30)  { seek(to: currentWordIndex + n) }
-    func skipBackward(words n: Int = 30) { seek(to: max(0, currentWordIndex - n)) }
-    func nextSentence() { seekToSentence(currentSentenceIndex + 1) }
-    func prevSentence() { seekToSentence(max(0, currentSentenceIndex - 1)) }
+    @MainActor func skipForward(words n: Int = 30)  { seek(to: currentWordIndex + n) }
+    @MainActor func skipBackward(words n: Int = 30) { seek(to: max(0, currentWordIndex - n)) }
+
+    /// Full stop — halts playback and resets to idle so the mini player hides.
+    @MainActor func stop() {
+        hardStop()
+        // Reset position so mini bar disappears (state == .idle hides it in ContentView)
+    }
+    @MainActor func nextSentence() { seekToSentence(currentSentenceIndex + 1) }
+    @MainActor func prevSentence() { seekToSentence(max(0, currentSentenceIndex - 1)) }
 
     // MARK: - Rate / Pitch
 
-    func setRate(_ rate: Float) {
+    @MainActor func setRate(_ rate: Float) {
         speakingRate = rate
         if state == .playing {
             // Bump generation so the in-flight utterance's didFinish is ignored
@@ -224,7 +245,7 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         }
     }
 
-    func setPitch(_ pitch: Float) {
+    @MainActor func setPitch(_ pitch: Float) {
         pitchMultiplier = max(0.5, min(2.0, pitch))
         if state == .playing {
             let savedPlayhead = playhead
@@ -245,13 +266,15 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     /// utterance.generation != self.generation and silently return.
     private func hardStop() {
         synth.stopSpeaking(at: .immediate)
+        kokoroPlayer.stop()
+        KokoroEngine.shared.cancelCurrentSynthesis()
         generation += 1
         state = .idle
     }
 
     // MARK: - Core: speakAt
 
-    private func speakAt(_ sentIdx: Int) {
+    @MainActor private func speakAt(_ sentIdx: Int) {
         assert(Thread.isMainThread)
 
         if sentences.isEmpty {
@@ -271,14 +294,82 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         currentWordIndex     = sentence.wordStartIndex
         onWordChange?(sentence.wordStartIndex)
 
-        // SpeechEngine analyses context and constructs the utterance
-        // with appropriate prosody (rate/pitch per content type).
-        // All voice and prosody logic lives in SpeechEngine — never here.
+        // Resolve voice ID first — always, before any branching
+        let isKokoroSelected = UserDefaults.standard.string(forKey: "voiceSource") == "kokoro"
+        let resolvedVoiceID: String?
+        if isKokoroSelected {
+            resolvedVoiceID = appleVoiceMatchingKokoro(kokoroVoice: KokoroManager.shared.selectedVoice)
+        } else {
+            resolvedVoiceID = selectedVoice?.id
+        }
+        cachedVoiceID = resolvedVoiceID
+
+        // If Kokoro neural engine is loaded, use it
+        if isKokoroSelected && KokoroEngine.shared.isLoaded {
+            let kokoroVoice = KokoroManager.shared.selectedVoice
+            let voiceFilePath = KokoroManager.shared.voiceFilePath(for: kokoroVoice.id)
+            let speed = speakingRate / AVSpeechUtteranceDefaultSpeechRate
+            let capturedGeneration = generation
+            let capturedSentences = sentences  // capture to avoid main actor access in task
+
+            Task { @MainActor in
+                guard self.generation == capturedGeneration else { return }
+                if let result = await KokoroEngine.shared.synthesiseOrCached(
+                    text: sentence.text, voice: kokoroVoice,
+                    voiceFilePath: voiceFilePath, speed: speed,
+                    index: sentIdx
+                ) {
+                    guard self.generation == capturedGeneration else { return }
+                    self.kokoroPlayer.onWordChange = { [weak self] localIdx in
+                        guard let self = self else { return }
+                        let globalIdx = sentence.wordStartIndex + localIdx
+                        self.currentWordIndex = min(globalIdx, sentence.wordEndIndex)
+                        self.onWordChange?(self.currentWordIndex)
+                    }
+                    // Capture everything needed for onFinished — no main actor access inside
+                    let gen = capturedGeneration
+                    let nextIdx = sentIdx + 1
+                    self.kokoroPlayer.onFinished = { [weak self] in
+                        guard let self = self else { return }
+                        Task { @MainActor in
+                            guard self.state == .playing,
+                                  self.generation == gen else { return }
+                            if nextIdx < self.sentences.count {
+                                self.playhead = nextIdx
+                                self.currentSentenceIndex = nextIdx
+                                self.currentWordIndex = self.sentences[nextIdx].wordStartIndex
+                                self.speakAt(nextIdx)
+                            } else {
+                                self.state = .idle
+                            }
+                        }
+                    }
+                    self.kokoroPlayer.play(result: result)
+                    // Pre-synthesise next sentence while current plays
+                    if nextIdx < capturedSentences.count {
+                        let nextText = capturedSentences[nextIdx].text
+                        Task.detached(priority: .userInitiated) {
+                            await KokoroEngine.shared.preSynthesise(
+                                text: nextText, voice: kokoroVoice,
+                                voiceFilePath: voiceFilePath, speed: speed,
+                                index: nextIdx
+                            )
+                        }
+                    }
+                } else {
+                    // Synthesis failed — fall back to Apple
+                    guard self.generation == capturedGeneration else { return }
+                    self.speakWithApple(sentIdx: sentIdx, sentence: sentence, voiceID: resolvedVoiceID)
+                }
+            }
+            return
+        }
+
         var instruction = SpeechEngine.analyseContext(
             text: sentence.text,
             baseRate:  speakingRate,
             basePitch: pitchMultiplier,
-            voiceID:   selectedVoice?.id
+            voiceID:   resolvedVoiceID
         )
         instruction.sentenceIndex = sentIdx
         instruction.generation    = generation
@@ -302,7 +393,8 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         utt.sentenceIndex   = -1
         utt.rate            = speakingRate
         utt.pitchMultiplier = pitchMultiplier
-        SpeechEngine.applyVoice(to: utt, voiceID: selectedVoice?.id)
+        // Use cached voice ID — avoids main-actor isolation in delegate context
+        SpeechEngine.applyVoice(to: utt, voiceID: cachedVoiceID)
         synth.speak(utt)
     }
 
@@ -390,7 +482,7 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
                 // Sync published index before speaking
                 currentSentenceIndex = playhead
                 currentWordIndex     = sentences[playhead].wordStartIndex
-                speakAt(playhead)
+                DispatchQueue.main.async { self.speakAt(self.playhead) }
             } else {
                 state = .idle
             }
@@ -452,7 +544,7 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     }
 
     func handleSiriResume() {
-        if state != .playing { play() }
+        DispatchQueue.main.async { if self.state != .playing { self.play() } }
     }
 
     // MARK: - Now Playing
@@ -481,18 +573,25 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
 
     private func setupRemoteControls() {
         let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget            { [weak self] _ in self?.play();         return .success }
-        c.pauseCommand.addTarget           { [weak self] _ in self?.pause();        return .success }
+        c.playCommand.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.play() }; return .success }
+        c.pauseCommand.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.pause() }; return .success }
         c.togglePlayPauseCommand.addTarget { [weak self] _ in
-            if self?.state == .playing { self?.pause() } else { self?.play() }
-            return .success
+            DispatchQueue.main.async {
+                if self?.state == .playing { self?.pause() } else { self?.play() }
+            }; return .success
         }
-        c.nextTrackCommand.addTarget       { [weak self] _ in self?.nextSentence(); return .success }
-        c.previousTrackCommand.addTarget   { [weak self] _ in self?.prevSentence(); return .success }
+        c.nextTrackCommand.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.nextSentence() }; return .success }
+        c.previousTrackCommand.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.prevSentence() }; return .success }
         c.skipForwardCommand.preferredIntervals  = [30]
-        c.skipForwardCommand.addTarget     { [weak self] _ in self?.skipForward(words: 60);  return .success }
+        c.skipForwardCommand.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.skipForward(words: 60) }; return .success }
         c.skipBackwardCommand.preferredIntervals = [10]
-        c.skipBackwardCommand.addTarget    { [weak self] _ in self?.skipBackward(words: 20); return .success }
+        c.skipBackwardCommand.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.skipBackward(words: 20) }; return .success }
     }
 
     // MARK: - Bluetooth
@@ -509,7 +608,7 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
             case .oldDeviceUnavailable:
                 if self.state == .playing {
                     self.wasPlayingBeforeDisconnect = true
-                    self.pause()
+                    DispatchQueue.main.async { self.pause() }
                 }
             case .newDeviceAvailable:
                 if self.wasPlayingBeforeDisconnect {
@@ -531,6 +630,57 @@ class AudioPlayerService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         a.persistentIdentifier    = NSUserActivityPersistentIdentifier("com.speakflow.resumereading")
         a.suggestedInvocationPhrase = "Resume SpeakFlow"
         a.becomeCurrent()
+    }
+
+    // Extracted Apple TTS path — voiceID can be Kokoro-mapped Apple voice
+    private func speakWithApple(sentIdx: Int, sentence: Sentence, voiceID: String? = nil) {
+        let vid = voiceID ?? selectedVoice?.id
+        var instruction = SpeechEngine.analyseContext(
+            text: sentence.text,
+            baseRate:  speakingRate,
+            basePitch: pitchMultiplier,
+            voiceID:   vid
+        )
+        instruction.sentenceIndex = sentIdx
+        instruction.generation    = generation
+        let base = SpeechEngine.makeUtterance(for: instruction)
+        let utt  = StampedUtterance(string: sentence.text)
+        utt.generation      = generation
+        utt.sentenceIndex   = sentIdx
+        utt.rate            = base.rate
+        utt.pitchMultiplier = base.pitchMultiplier
+        utt.voice           = base.voice
+        synth.speak(utt)
+    }
+
+    // MARK: - Kokoro voice mapping
+    // Maps selected Kokoro voice to closest Apple voice by gender/accent.
+    // Temporary until ONNX runtime is linked — replaces with KokoroEngine call.
+    private func appleVoiceMatchingKokoro(kokoroVoice: KokoroVoice) -> String? {
+        let voices = AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix("en") }
+
+        // Match by gender (name heuristic) and accent (language code)
+        let wantsBritish = kokoroVoice.accent == "British"
+        let wantsFemale  = kokoroVoice.gender == "Female"
+        let langPrefix   = wantsBritish ? "en-GB" : "en-US"
+
+        // Try Premium first, then Enhanced, then any
+        for quality: AVSpeechSynthesisVoiceQuality in [.premium, .enhanced, .default] {
+            let candidates = voices.filter {
+                $0.quality == quality && $0.language.hasPrefix(langPrefix)
+            }
+            if let match = candidates.first(where: { v in
+                let nameLower = v.name.lowercased()
+                return wantsFemale
+                    ? ["zoe","ava","samantha","victoria","kate","serena","moira","fiona"].contains(where: { nameLower.contains($0) })
+                    : ["evan","daniel","rishi","alex","fred","tom","aaron","nicky"].contains(where: { nameLower.contains($0) })
+            }) ?? candidates.first {
+                return match.identifier
+            }
+        }
+        // Final fallback: best available
+        return SpeechEngine.bestAvailableVoice()?.identifier
     }
 
     deinit {

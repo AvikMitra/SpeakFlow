@@ -85,22 +85,28 @@ struct BookmarksSheet: View {
 
 struct VoicePickerSheet: View {
     @EnvironmentObject var player: AudioPlayerService
+    @StateObject private var kokoro = KokoroManager.shared
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
         NavigationView {
             ZStack {
                 Color.speakBG.ignoresSafeArea()
-
                 List {
+                    // MARK: Apple voices
                     Section {
                         ForEach(player.availableVoices) { voice in
                             Button {
                                 player.selectedVoice = voice
+                                UserDefaults.standard.set("apple", forKey: "voiceSource")
+                                if player.state == .playing {
+                                    let idx = player.currentSentenceIndex
+                                    player.seekToSentence(idx)
+                                }
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        HStack {
+                                        HStack(spacing: 6) {
                                             Text(voice.name)
                                                 .font(.subheadline.bold())
                                                 .foregroundColor(.speakText)
@@ -108,27 +114,118 @@ struct VoicePickerSheet: View {
                                                 Text(voice.quality)
                                                     .font(.caption2.bold())
                                                     .foregroundColor(.speakAccent)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
                                                     .background(Color.speakAccent.opacity(0.15))
                                                     .clipShape(Capsule())
                                             }
                                         }
-                                        Text(voice.language)
-                                            .font(.caption).foregroundColor(.speakSubtext)
+                                        Text(voice.language).font(.caption).foregroundColor(.speakSubtext)
                                     }
                                     Spacer()
-                                    if player.selectedVoice?.id == voice.id {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundColor(.speakAccent)
+                                    // Selected if apple source and matching ID
+                                    if UserDefaults.standard.string(forKey: "voiceSource") != "kokoro"
+                                        && player.selectedVoice?.id == voice.id {
+                                        Image(systemName: "checkmark.circle.fill").foregroundColor(.speakAccent)
                                     }
                                 }
                             }
                             .listRowBackground(Color.speakCard)
                         }
                     } header: {
-                        Text("English Voices")
-                            .foregroundColor(.speakSubtext)
+                        Text("Apple voices").foregroundColor(.speakSubtext)
+                    } footer: {
+                        Link("Download more voices from Settings → Accessibility → Spoken Content",
+                             destination: URL(string: "App-prefs:ACCESSIBILITY")!)
+                            .font(.caption2).foregroundColor(.speakSubtext)
+                    }
+
+                    // MARK: Kokoro Neural voices
+                    Section {
+                        switch kokoro.downloadState {
+                        case .notDownloaded:
+                            KokoroDownloadRow()
+
+                        case .downloading(let progress):
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Downloading Kokoro model…")
+                                        .font(.subheadline).foregroundColor(.speakText)
+                                    Spacer()
+                                    Text(String(format: "%.0f%%", progress * 100))
+                                        .font(.caption.bold()).foregroundColor(.speakAccent)
+                                }
+                                ProgressView(value: progress).tint(.speakAccent)
+                                Button("Cancel") { kokoro.cancelDownload() }
+                                    .font(.caption).foregroundColor(.red)
+                            }
+                            .padding(.vertical, 4)
+                            .listRowBackground(Color.speakCard)
+
+                        case .downloaded:
+                            ForEach(KokoroVoice.all) { voice in
+                                Button {
+                                    kokoro.selectVoice(voice)
+                                    UserDefaults.standard.set("kokoro", forKey: "voiceSource")
+                                    // Load model on background thread
+                                    let modelPath = KokoroManager.shared.modelFilePath.path
+                                    Task(priority: .userInitiated) {
+                                        KokoroEngine.shared.loadModelSync(modelPath: modelPath)
+                                        print("[Kokoro] isLoaded=\(KokoroEngine.shared.isLoaded) after selection")
+                                    }
+                                    if player.state == .playing {
+                                        let idx = player.currentSentenceIndex
+                                        player.seekToSentence(idx)
+                                    }
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            HStack(spacing: 6) {
+                                                Text(voice.name)
+                                                    .font(.subheadline.bold()).foregroundColor(.speakText)
+                                                Text("\(voice.accent) \(voice.gender)")
+                                                    .font(.caption2.bold()).foregroundColor(.purple)
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .background(Color.purple.opacity(0.15))
+                                                    .clipShape(Capsule())
+                                            }
+                                            Text(voice.character).font(.caption).foregroundColor(.speakSubtext)
+                                        }
+                                        Spacer()
+                                        if UserDefaults.standard.string(forKey: "voiceSource") == "kokoro"
+                                            && kokoro.selectedVoice.id == voice.id {
+                                            Image(systemName: "checkmark.circle.fill").foregroundColor(.purple)
+                                        }
+                                    }
+                                }
+                                .listRowBackground(Color.speakCard)
+                            }
+                            // Delete option
+                            Button(role: .destructive) { kokoro.deleteModel() } label: {
+                                Label("Remove Kokoro model (\(kokoro.modelSizeString))", systemImage: "trash")
+                                    .font(.caption).foregroundColor(.red)
+                            }
+                            .listRowBackground(Color.speakCard)
+
+                        case .error(let msg):
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Download failed: \(msg)").font(.caption).foregroundColor(.red)
+                                Button("Retry") { kokoro.startDownload() }
+                                    .font(.caption.bold()).foregroundColor(.speakAccent)
+                            }
+                            .listRowBackground(Color.speakCard)
+                        }
+                    } header: {
+                        HStack(spacing: 6) {
+                            Text("Kokoro neural voices").foregroundColor(.speakSubtext)
+                            Text("FREE · OFF-DEVICE")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.purple)
+                                .padding(.horizontal, 5).padding(.vertical, 2)
+                                .background(Color.purple.opacity(0.15)).cornerRadius(4)
+                        }
+                    } footer: {
+                        Text("Kokoro-82M runs entirely on your device. No internet required after download. Apache 2.0 license.")
+                            .font(.caption2).foregroundColor(.speakSubtext)
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -146,7 +243,34 @@ struct VoicePickerSheet: View {
     }
 }
 
-// MARK: - Speed Picker Sheet
+struct KokoroDownloadRow: View {
+    @StateObject private var kokoro = KokoroManager.shared
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "brain")
+                .font(.title2).foregroundColor(.purple)
+                .frame(width: 44, height: 44)
+                .background(Color.purple.opacity(0.12).cornerRadius(10))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Kokoro Neural Voices")
+                    .font(.subheadline.bold()).foregroundColor(.speakText)
+                Text("8 expressive voices · \(kokoro.modelSizeString) · offline")
+                    .font(.caption).foregroundColor(.speakSubtext)
+            }
+            Spacer()
+            Button {
+                kokoro.startDownload()
+            } label: {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.title2).foregroundColor(.purple)
+            }
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(Color.speakCard)
+    }
+}
+
 
 struct SpeedPickerSheet: View {
     @EnvironmentObject var player: AudioPlayerService

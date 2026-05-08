@@ -10,7 +10,6 @@ struct ReaderView: View {
     @EnvironmentObject var themeManager: ThemeManager
 
     @State private var showBookmarks     = false
-    @State private var showVoicePicker   = false
     @State private var showSpeedPicker   = false
     @State private var showTimer         = false
     @State private var showChapters      = false
@@ -50,7 +49,6 @@ struct ReaderView: View {
                     PlayerControlsPanel(
                         doc: doc,
                         audioOnlyMode:     $audioOnlyMode,
-                        showVoicePicker:   $showVoicePicker,
                         showSpeedPicker:   $showSpeedPicker,
                         showBookmarks:     $showBookmarks,
                         showTimer:         $showTimer,
@@ -75,7 +73,6 @@ struct ReaderView: View {
             }
         }
         .sheet(isPresented: $showBookmarks)      { if let d = document { BookmarksSheet(doc: d) } }
-        .sheet(isPresented: $showVoicePicker)    { VoicePickerSheet() }
         .sheet(isPresented: $showSpeedPicker)    { SpeedPickerSheet() }
         .sheet(isPresented: $showTimer)          { SleepTimerSheet() }
         .sheet(isPresented: $showChapters)       { if let d = document { ChaptersSheet(doc: d) } }
@@ -423,7 +420,6 @@ struct UISliderRepresentable: UIViewRepresentable {
 struct PlayerControlsPanel: View {
     let doc: ReadingDocument
     @Binding var audioOnlyMode: Bool
-    @Binding var showVoicePicker: Bool
     @Binding var showSpeedPicker: Bool
     @Binding var showBookmarks: Bool
     @Binding var showTimer: Bool
@@ -567,29 +563,45 @@ struct PlayPauseButton: View {
 struct MiniPlayerBar: View {
     @EnvironmentObject var player: AudioPlayerService
     @EnvironmentObject var library: DocumentLibrary
-    @EnvironmentObject var sleepTimer: SleepTimerService
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             if let doc = library.currentDocument {
-                Image(systemName: doc.type.icon).foregroundColor(doc.type.color)
-                    .frame(width: 34, height: 34).background(Color.speakSurface.cornerRadius(8))
+                Image(systemName: doc.type.icon)
+                    .foregroundColor(doc.type.color)
+                    .frame(width: 34, height: 34)
+                    .background(Color.speakSurface.cornerRadius(8))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(doc.title).font(.caption.bold()).foregroundColor(.speakText).lineLimit(1)
+                    Text(doc.title).font(.caption.bold())
+                        .foregroundColor(.speakText).lineLimit(1)
                     Text("Word \(player.currentWordIndex + 1)")
                         .font(.caption2).foregroundColor(.speakSubtext)
                 }
                 Spacer()
             }
+            // Play / Pause
             Button {
                 if player.state == .playing { player.pause() } else { player.play() }
             } label: {
                 Image(systemName: player.state == .playing ? "pause.fill" : "play.fill")
                     .font(.title3).foregroundColor(.speakAccent)
             }
+            // Stop / cancel — stops playback and hides the mini bar
+            Button {
+                player.pause()
+                player.seek(to: 0)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundColor(.speakSubtext)
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Color.speakCard.cornerRadius(16).shadow(color: .black.opacity(0.3), radius: 10))
+        .background(
+            Color.speakCard
+                .cornerRadius(16)
+                .shadow(color: .black.opacity(0.3), radius: 10)
+        )
         .padding(.horizontal, 12)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }

@@ -136,9 +136,9 @@ class DocumentParserService {
     nonisolated private static func extractEPUB(url: URL) throws -> (String, String, String) {
         // ZIPFoundation 0.9.x — throwing init not yet available; warning is benign
         // swiftlint:disable:next deprecated_init
-        guard let archive = Archive(url: url, accessMode: .read) else {
-            throw ParserError.cannotOpen("Cannot open EPUB")
-        }
+        let archive: Archive
+        do { archive = try Archive(url: url, accessMode: .read) }
+        catch { throw ParserError.cannotOpen("Cannot open EPUB") }
         var title  = url.deletingPathExtension().lastPathComponent
         var author = "Unknown"
         var spineOrder: [String] = []
@@ -180,9 +180,9 @@ class DocumentParserService {
 
     nonisolated private static func extractDOCX(url: URL) throws -> (String, String, String) {
         // swiftlint:disable:next deprecated_init
-        guard let archive = Archive(url: url, accessMode: .read) else {
-            throw ParserError.cannotOpen("Cannot open DOCX")
-        }
+        let archive: Archive
+        do { archive = try Archive(url: url, accessMode: .read) }
+        catch { throw ParserError.cannotOpen("Cannot open DOCX") }
         var text = ""
         for entry in archive where entry.path == "word/document.xml" {
             var d = Data()
